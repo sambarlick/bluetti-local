@@ -9,9 +9,10 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, UPDATE_SECONDS
+from .const import DOMAIN, SCAN_MINUTES, UPDATE_SECONDS
 from .device import EliteDevice
 from .protocol import ProtocolError
 
@@ -37,9 +38,30 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             ),
         )
 
+        self._scan_task = None
+        self._unsub_scan = None
+
+    def start_scans(self) -> None:
+        """Read every register now and then, for the diagnostics."""
+        self._unsub_scan = async_track_time_interval(
+            self.hass, self._scan_soon, timedelta(minutes=SCAN_MINUTES)
+        )
+
+    def _scan_soon(self, _now=None) -> None:
+        if self._scan_task and not self._scan_task.done():
+            return
+        if not self.device.connected or self.config_entry is None:
+            return
+        self._scan_task = self.config_entry.async_create_background_task(
+            self.hass, self.device.full_scan(), "bluetti_local register scan"
+        )
+
     async def _async_update_data(self) -> dict[str, float | int]:
         try:
-            return await self.device.poll()
+            data = await self.device.poll()
+            if not self.device.scan:
+                self._scan_soon()
+            return data
         except ProtocolError as err:
             raise UpdateFailed(str(err)) from err
         except Exception as err:  # Bleak and timeout errors vary by backend
@@ -47,5 +69,9 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err
 
     async def async_shutdown(self) -> None:
+        if self._unsub_scan:
+            self._unsub_scan()
+        if self._scan_task and not self._scan_task.done():
+            self._scan_task.cancel()
         await super().async_shutdown()
         await self.device.disconnect()

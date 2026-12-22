@@ -15,20 +15,20 @@ from custom_components.bluetti_local import device as dev_mod
 from custom_components.bluetti_local import protocol
 from custom_components.bluetti_local.const import DOMAIN
 from custom_components.bluetti_local.diagnostics import async_get_config_entry_diagnostics
-from custom_components.bluetti_local.registers import decode
+from custom_components.bluetti_local.registers import decode, unknown
 
 ADDRESS = "1C:DB:D4:54:95:4E"
 NAME = "EL3002606110240670"
 INFO = SimpleNamespace(name=NAME, address=ADDRESS, rssi=-21, source="nano-c6")
 
-# Values from the Elite 300 dump of 23 Dec 2026
+# Values read from an Elite 300 while charging with AC output in use
 REGS = {
-    100: [978, 4, 24, 0, 8718, 8718, 0, 1, 1, 0],
-    140: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    1300: [499] + [0] * 13 + [2406] + [0] * 5,
-    1510: [0, 2400],
+    100: [993, 653, 25, 1, 220, 220, 0, 1, 1, 0],
+    140: [0, 0, 1197, 0, 0, 0, 1873, 0, 64840, 65535],
+    1300: [499, 1868, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1871, 2347, 79, 0, 0, 0, 0],
+    1510: [64850, 2344],
     2020: [1, 0, 20, 80],
-    6000: [0, 0, 0, 978, 5, 24, 100, 68, 34, 0],
+    6000: [0, 0, 0, 993, 658, 25, 100, 67, 34, 1],
 }
 
 
@@ -44,7 +44,7 @@ class FakeClient:
     async def write_gatt_char(self, _uuid, data):
         assert data[1] == 0x03
         start, count = struct.unpack("!HH", bytes(data[2:6]))
-        vals = REGS.get(start, [0] * count)[:count]
+        vals = (REGS.get(start, []) + [0] * count)[:count]
         body = bytes([1, 3, 2 * count]) + struct.pack(f"!{count}H", *vals)
         await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
 
@@ -59,10 +59,19 @@ def fast(monkeypatch):
 
 def test_decode():
     out = decode(REGS)
-    assert out["battery_level"] == 24
-    assert out["ac_input_voltage"] == 240.6
-    assert out["grid_frequency"] == 49.9
+    assert out["battery_level"] == 25
+    assert out["time_remaining"] == 220
+    assert out["ac_output_power"] == 1197 and out["ac_input_power"] == 1873
+    assert out["battery_power"] == -696
+    assert out["ac_input_voltage"] == 234.7 and out["ac_input_current"] == 7.9
+    assert out["ac_output_voltage"] == 234.4 and out["grid_frequency"] == 49.9
     assert out["charge_window_lower"] == 20 and out["charge_window_upper"] == 80
+
+
+def test_unknown_lists_unmapped_only():
+    unk = unknown(REGS)
+    assert unk["100"] == 993 and unk["103"] == 1 and unk["1301"] == 1868
+    assert "102" not in unk and "148" not in unk and "149" not in unk and "1313" not in unk
 
 
 async def test_user_flow(hass):
@@ -114,14 +123,20 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     entry = await _setup(hass, AsyncMock(return_value=client))
     reg = er.async_get(hass)
     battery = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_battery_level")
-    assert hass.states.get(battery).state == "24"
+    assert hass.states.get(battery).state == "25"
+    ac_in = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_ac_input_power")
+    assert hass.states.get(ac_in).state == "1873"
     # Unconfirmed fields start disabled
-    ac_v = reg.async_get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_ac_input_voltage"))
-    assert ac_v.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    dc_in = reg.async_get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_dc_input_power"))
+    assert dc_in.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     link = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_bluetooth_link")
     assert hass.states.get(link).state == "on"
+    await hass.async_block_till_done(wait_background_tasks=True)  # first full scan
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    assert diag["raw_blocks"]["100"][2] == 24
+    assert diag["raw_blocks"]["100"][2] == 25
+    assert diag["full_scan_done"] is True
+    assert diag["mapped"]["battery_power"]["value"] == -696
+    assert diag["unknown_registers"]["1301"] == 1868
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -139,7 +154,7 @@ async def test_link_held_open_and_reopened():
     client = FakeClient()
     connect = AsyncMock(return_value=client)
     device = dev_mod.EliteDevice(NAME, lambda: object(), connect=connect)
-    assert (await device.poll())["battery_level"] == 24
+    assert (await device.poll())["battery_level"] == 25
     await device.poll()
     assert connect.call_count == 1  # second poll reused the open link
     device._on_disconnect(client)  # the unit dropped the link

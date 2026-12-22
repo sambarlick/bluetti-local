@@ -11,7 +11,7 @@ from bleak.backends.device import BLEDevice
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from .protocol import Link, ProtocolError, open_link
-from .registers import POLL_BLOCKS, decode
+from .registers import POLL_BLOCKS, SCAN_BLOCK, SCAN_RANGES, decode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ class EliteDevice:
         self.connected = False
         self.encrypted: bool | None = None
         self.raw: dict[int, list[int]] = {}
+        self.scan: dict[int, list[int]] = {}
+        self.scan_refused: list[int] = []
 
     def _on_disconnect(self, _client) -> None:
         _LOGGER.debug("%s: Bluetooth link closed", self.name)
@@ -81,6 +83,26 @@ class EliteDevice:
                 raise ProtocolError("the unit didn't answer any reads")
             self.raw = blocks
             return decode(blocks)
+
+    async def full_scan(self) -> None:
+        """Read every range that answers, one block at a time between polls."""
+        blocks: dict[int, list[int]] = {}
+        refused: list[int] = []
+        for start, end in SCAN_RANGES:
+            for addr in range(start, end, SCAN_BLOCK):
+                async with self._lock:
+                    if self._link is None or not self.connected:
+                        return  # link dropped; try again next time
+                    try:
+                        res = await self._link.read(addr, SCAN_BLOCK)
+                    except Exception as err:  # noqa: BLE001 - the next poll reconnects
+                        _LOGGER.debug("%s: scan stopped at %s: %s", self.name, addr, err)
+                        return
+                if isinstance(res, list):
+                    blocks[addr] = res
+                else:
+                    refused.append(addr)
+        self.scan, self.scan_refused = blocks, refused
 
     async def disconnect(self) -> None:
         client, self._client, self._link = self._client, None, None

@@ -14,6 +14,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
     coordinator = BluettiCoordinator(hass, entry)
     # Don't block setup on the first read: the unit may be refusing connections.
     entry.runtime_data = coordinator
+    coordinator.start_scans()
     entry.async_create_background_task(
         hass, coordinator.async_refresh(), "bluetti_local first refresh"
     )

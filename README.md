@@ -8,13 +8,16 @@ It works through Home Assistant's Bluetooth, so it uses whichever adapter or ESP
 
 ## Status
 
-Early. Only the battery level is confirmed on the Elite 300. The other sensors use addresses from BLUETTI's similar models and start disabled until they're checked.
+Early. Sensors marked confirmed have been checked against live readings from an Elite 300. The rest use addresses from BLUETTI's similar models and start disabled until they're checked.
 
 | Sensor | Confirmed |
 |---|---|
-| Battery | Yes |
-| AC / DC input and output power | No |
-| AC input and output voltage, grid frequency | No |
+| Battery, time remaining | Yes |
+| AC input power, voltage and current | Yes |
+| AC output power and voltage | Yes |
+| Battery power (negative while charging) | Yes |
+| Grid frequency | Yes |
+| DC input power (solar), DC output power | No |
 | Charging mode, charge window limits, battery health | No |
 
 A **Bluetooth link** sensor shows whether the link is up, and why not when it isn't.
@@ -29,4 +32,10 @@ Copy `custom_components/bluetti_local` into your Home Assistant `custom_componen
 
 ## Diagnostics
 
-Download diagnostics from the integration's page to get the raw register blocks from the last poll. They help confirm which register is which.
+Every 15 minutes the integration reads every register range the unit answers. Download diagnostics from the integration's page to see:
+
+- each mapped sensor, its register and whether it's confirmed
+- every non-zero register that isn't mapped yet
+- the raw blocks, and which blocks the unit refused
+
+Comparing two downloads, taken before and after changing one setting, shows which register holds that setting.
