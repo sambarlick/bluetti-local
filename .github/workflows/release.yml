@@ -2,7 +2,7 @@ name: Release
 
 # Creates a release automatically whenever main has a manifest version with no release yet.
 # Title: subject line of the commit that set the version (no version number; HACS shows it).
-# Notes: that commit's body, or notes generated from the commits since the last release.
+# Notes: that commit's body without trailers, or notes generated from the commits since the last release.
 
 on:
   push:
@@ -40,7 +40,8 @@ jobs:
         run: |
           sha=$(git log -1 --format=%H -- "$MANIFEST")
           git log -1 --format=%s "$sha" > title.txt
-          git log -1 --format=%b "$sha" > notes.txt
+          # Commit trailers (Co-Authored-By, Signed-off-by...) don't belong in release notes.
+          git log -1 --format=%b "$sha" | grep -viE '^[a-z-]+-by: ' > notes.txt || true
 
       - name: Package
         if: steps.check.outputs.new == 'true'
