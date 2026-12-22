@@ -84,6 +84,28 @@
           "turbo": "Turbo"
         }
       }
+    },
+    "switch": {
+      "ac_output": {
+        "name": "AC output"
+      },
+      "ac_eco": {
+        "name": "AC ECO"
+      },
+      "dc_eco": {
+        "name": "DC ECO"
+      },
+      "power_lifting": {
+        "name": "Power lifting"
+      }
+    },
+    "number": {
+      "ac_eco_hours": {
+        "name": "AC ECO switch-off time"
+      },
+      "ac_eco_watts": {
+        "name": "AC ECO switch-off below"
+      }
     }
   }
 }

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import BluettiCoordinator
+from .protocol import ProtocolError
 
 
 class BluettiEntity(CoordinatorEntity[BluettiCoordinator]):
@@ -25,3 +27,16 @@ class BluettiEntity(CoordinatorEntity[BluettiCoordinator]):
             name=entry.title,
             serial_number=entry.title.removeprefix("EL300").removeprefix("AORA300") or None,
         )
+
+    def _value(self, key: str):
+        return (self.coordinator.data or {}).get(key)
+
+    async def _write(self, address: int, value: int, what: str, key: str) -> None:
+        """Write one setting the user picked. The device reads it back to check."""
+        try:
+            await self.coordinator.device.write(address, value)
+            self.coordinator.async_set_updated_data({**(self.coordinator.data or {}), key: value})
+        except ProtocolError as err:
+            raise HomeAssistantError(f"Couldn't set {what}: {err}") from err
+        except Exception as err:  # Bleak and timeout errors vary by backend
+            raise HomeAssistantError(f"Couldn't set {what}: {type(err).__name__}: {err}") from err

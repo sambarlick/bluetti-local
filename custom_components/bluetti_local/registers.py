@@ -15,7 +15,7 @@ POLL_BLOCKS: tuple[tuple[int, int], ...] = (
     (140, 10),
     (1300, 20),
     (1510, 2),
-    (2020, 4),
+    (2010, 14),
     (6000, 10),
 )
 
@@ -60,7 +60,13 @@ FIELDS: tuple[Field, ...] = (
     Field("ac_input_voltage", 1314, 0.1, confirmed=True),
     Field("ac_input_current", 1315, 0.1, confirmed=True),
     Field("ac_output_voltage", 1511, 0.1, confirmed=True),
+    Field("ac_output", 2011, confirmed=True),
+    Field("dc_eco", 2014),
+    Field("ac_eco", 2017),
+    Field("ac_eco_hours", 2018),
+    Field("ac_eco_watts", 2019),
     Field("charging_mode", 2020, confirmed=True),
+    Field("power_lifting", 2021),
     Field("charge_window_lower", 2022),
     Field("charge_window_upper", 2023),
     Field("battery_health", 6006),

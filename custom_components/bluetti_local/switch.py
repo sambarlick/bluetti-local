@@ -1,0 +1,62 @@
+"""On/off settings. Each writes to the unit only when switched by the user."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import BluettiConfigEntry
+from .entity import BluettiEntity
+
+
+@dataclass(frozen=True, kw_only=True)
+class BluettiSwitchDescription(SwitchEntityDescription):
+    address: int
+
+
+SWITCHES = (
+    BluettiSwitchDescription(key="ac_output", address=2011),
+    BluettiSwitchDescription(key="ac_eco", address=2017, entity_category=EntityCategory.CONFIG),
+    BluettiSwitchDescription(key="dc_eco", address=2014, entity_category=EntityCategory.CONFIG),
+    BluettiSwitchDescription(key="power_lifting", address=2021, entity_category=EntityCategory.CONFIG),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: BluettiConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    async_add_entities(BluettiSwitch(entry.runtime_data, d) for d in SWITCHES)
+
+
+class BluettiSwitch(BluettiEntity, SwitchEntity):
+    entity_description: BluettiSwitchDescription
+
+    def __init__(self, coordinator, description: BluettiSwitchDescription) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self._value(self.entity_description.key)
+        return None if value is None else bool(value)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._write(
+            self.entity_description.address, 1, self.name or self.entity_description.key, self.entity_description.key
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._write(
+            self.entity_description.address, 0, self.name or self.entity_description.key, self.entity_description.key
+        )

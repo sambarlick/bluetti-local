@@ -27,7 +27,7 @@ REGS = {
     140: [0, 0, 1197, 0, 0, 0, 1873, 0, 64840, 65535],
     1300: [499, 1868, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1871, 2347, 79, 0, 0, 0, 0],
     1510: [64850, 2344],
-    2020: [1, 0, 20, 80],
+    2010: [0, 1, 0, 0, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
     6000: [0, 0, 0, 993, 658, 25, 100, 67, 34, 1],
 }
 
@@ -160,6 +160,20 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.async_block_till_done()
     assert client.writes == [(2020, 2)]
     assert hass.states.get(speed).state == "turbo"
+
+    ac = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_ac_output")
+    assert hass.states.get(ac).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": ac}, blocking=True)
+    await hass.async_block_till_done()
+    assert client.writes[-1] == (2011, 0) and hass.states.get(ac).state == "off"
+
+    watts = reg.async_get_entity_id("number", DOMAIN, f"{ADDRESS}_ac_eco_watts")
+    assert hass.states.get(watts).state == "10"
+    await hass.services.async_call("number", "set_value", {"entity_id": watts, "value": 25}, blocking=True)
+    assert client.writes[-1] == (2019, 25)
+    with pytest.raises(Exception):  # outside the allowed range: never sent
+        await hass.services.async_call("number", "set_value", {"entity_id": watts, "value": 60}, blocking=True)
+    assert client.writes[-1] == (2019, 25)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -194,7 +208,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 0), (2022, 20)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 41), (2012, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 
@@ -240,7 +254,7 @@ async def test_write_lands_although_link_drops():
         async def write_gatt_char(self, uuid, data, response=None):
             if bytes(data)[1] == 0x06:
                 addr, value = struct.unpack("!HH", bytes(data)[2:6])
-                self.regs[2020][0] = value
+                self.regs[2010][10] = value
                 raise RuntimeError("changed connection status while waiting for write response")
             await super().write_gatt_char(uuid, data, response)
 

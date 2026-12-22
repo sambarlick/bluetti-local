@@ -113,7 +113,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        BluettiSensor(coordinator, DESCRIPTIONS[f.key], f.confirmed) for f in FIELDS
+        BluettiSensor(coordinator, DESCRIPTIONS[f.key], f.confirmed)
+        for f in FIELDS
+        if f.key in DESCRIPTIONS
     )
 
 

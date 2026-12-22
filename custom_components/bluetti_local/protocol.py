@@ -56,7 +56,13 @@ def crc16_modbus(data: bytes) -> int:
 
 # The only registers that may be written, and the values each accepts.
 WRITABLE: dict[int, frozenset[int]] = {
+    2011: frozenset({0, 1}),  # AC output
+    2014: frozenset({0, 1}),  # DC ECO
+    2017: frozenset({0, 1}),  # AC ECO
+    2018: frozenset(range(1, 5)),  # AC ECO: hours before switching off
+    2019: frozenset(range(10, 41)),  # AC ECO: below this many watts
     2020: frozenset({0, 1, 2}),  # charge speed: Standard, Silent, Turbo
+    2021: frozenset({0, 1}),  # power lifting
 }
 
 
