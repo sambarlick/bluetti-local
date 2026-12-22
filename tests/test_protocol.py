@@ -61,7 +61,7 @@ class FakeUnit:
         self.bad = set(bad)
         self.writes = []
 
-    async def write_gatt_char(self, _uuid, data):
+    async def write_gatt_char(self, _uuid, data, response=None):
         data = bytes(data)
         if self.key:
             data = probe.Encryption.decrypt(data, self.key, None)

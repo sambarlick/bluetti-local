@@ -43,7 +43,7 @@ class FakeClient:
     async def start_notify(self, _uuid, cb):
         self.cb = cb
 
-    async def write_gatt_char(self, _uuid, data):
+    async def write_gatt_char(self, _uuid, data, response=None):
         data = bytes(data)
         if data[1] == 0x06:
             addr, value = struct.unpack("!HH", data[2:6])
@@ -201,12 +201,12 @@ def test_only_allowed_writes_are_built():
 
 async def test_write_rejected_by_unit():
     class Refuses(FakeClient):
-        async def write_gatt_char(self, uuid, data):
+        async def write_gatt_char(self, uuid, data, response=None):
             if bytes(data)[1] == 0x06:
                 body = bytes([1, 0x86, 2])
                 await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
                 return
-            await super().write_gatt_char(uuid, data)
+            await super().write_gatt_char(uuid, data, response)
 
     device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=Refuses()))
     with pytest.raises(protocol.ProtocolError, match="exception 2"):
@@ -220,7 +220,7 @@ async def test_encrypted_write_roundtrip():
         def __init__(self):
             self.link = None
 
-        async def write_gatt_char(self, _uuid, data):
+        async def write_gatt_char(self, _uuid, data, response=None):
             plain = protocol.Encryption.decrypt(bytes(data), key, None)
             assert plain[1] == 0x06
             await self.link.on_notify(None, bytearray(protocol.Encryption.encrypt(plain, key, None)))
@@ -231,3 +231,57 @@ async def test_encrypted_write_roundtrip():
     link.encrypted = True
     link.enc.secure_key = key
     await link.write(2020, 0)  # raises if the echo doesn't match
+
+
+async def test_write_lands_although_link_drops():
+    """The proxy drops the link waiting for the write's answer; the write still took."""
+
+    class DropsOnWrite(FakeClient):
+        async def write_gatt_char(self, uuid, data, response=None):
+            if bytes(data)[1] == 0x06:
+                addr, value = struct.unpack("!HH", bytes(data)[2:6])
+                self.regs[2020][0] = value
+                raise RuntimeError("changed connection status while waiting for write response")
+            await super().write_gatt_char(uuid, data, response)
+
+    unit = DropsOnWrite()
+    connect = AsyncMock(return_value=unit)
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=connect)
+    await device.write(2020, 2)  # no error: the read-back shows Turbo
+    assert connect.call_count == 2
+
+
+async def test_write_that_didnt_land_is_reported():
+    class DropsAndIgnores(FakeClient):
+        async def write_gatt_char(self, uuid, data, response=None):
+            if bytes(data)[1] == 0x06:
+                raise RuntimeError("link dropped")
+            await super().write_gatt_char(uuid, data, response)
+
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=DropsAndIgnores()))
+    with pytest.raises(protocol.ProtocolError, match="reads"):
+        await device.write(2020, 2)
+
+
+async def test_poll_reconnects_once_when_link_drops():
+    class DropsOnce(FakeClient):
+        dropped = False
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            if not DropsOnce.dropped:
+                DropsOnce.dropped = True
+                raise RuntimeError("link dropped")
+            await super().write_gatt_char(uuid, data, response)
+
+    connect = AsyncMock(side_effect=lambda *a, **k: DropsOnce())
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=connect)
+    assert (await device.poll())["battery_level"] == 25
+    assert connect.call_count == 2
+
+
+def test_write_without_response_when_allowed():
+    char = SimpleNamespace(properties=["write", "write-without-response"])
+    client = SimpleNamespace(services=SimpleNamespace(get_characteristic=lambda _u: char))
+    assert protocol.write_with_response(client) is False
+    char.properties = ["write"]
+    assert protocol.write_with_response(client) is None

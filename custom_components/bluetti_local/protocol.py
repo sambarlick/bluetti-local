@@ -33,6 +33,10 @@ class ProtocolError(Exception):
     """The unit refused the link or answered badly."""
 
 
+class UnitRefused(ProtocolError):
+    """The unit answered with a MODBUS exception: it won't take that request."""
+
+
 NOTIFY_UUID = "0000ff01-0000-1000-8000-00805f9b34fb"
 WRITE_UUID = "0000ff02-0000-1000-8000-00805f9b34fb"
 
@@ -261,6 +265,9 @@ class Link:
         self._resp = bytearray()
         self._waiter: asyncio.Future | None = None
         self._done = lambda _buf: False
+        # Write without response where the unit allows it: waiting for a GATT
+        # write response through a Bluetooth proxy can drop the link.
+        self.response: bool | None = None
 
     async def on_notify(self, _sender, data: bytearray) -> None:
         try:
@@ -276,7 +283,9 @@ class Link:
             self.encrypted = True
             kind, body = parts
             if kind == MsgType.CHALLENGE:
-                await self.client.write_gatt_char(WRITE_UUID, self.enc.on_challenge(body))
+                await self.client.write_gatt_char(
+                    WRITE_UUID, self.enc.on_challenge(body), response=self.response
+                )
             return
 
         if self.encrypted:
@@ -293,7 +302,7 @@ class Link:
                 kind, body = parts
                 if kind == MsgType.PEER_PUBKEY:
                     await self.client.write_gatt_char(
-                        WRITE_UUID, self.enc.on_peer_pubkey(body)
+                        WRITE_UUID, self.enc.on_peer_pubkey(body), response=self.response
                     )
                 elif kind == MsgType.PUBKEY_ACCEPTED:
                     self.enc.on_key_accepted(body)
@@ -312,7 +321,7 @@ class Link:
         self._enc_buf.clear()
         self._done = done
         self._waiter = asyncio.get_running_loop().create_future()
-        await self.client.write_gatt_char(WRITE_UUID, cmd)
+        await self.client.write_gatt_char(WRITE_UUID, cmd, response=self.response)
         try:
             return await asyncio.wait_for(self._waiter, READ_TIMEOUT)
         except asyncio.TimeoutError:
@@ -328,13 +337,27 @@ class Link:
         """Write one allowed register. Raises ProtocolError if the unit didn't echo it."""
         buf = await self._request(write_command(address, value), write_complete)
         error = "no reply" if buf is None else parse_write_response(buf, address, value)
+        if error and error.startswith("exception"):
+            raise UnitRefused(f"the unit refused the write to register {address}: {error}")
         if error:
             raise ProtocolError(f"write to register {address} failed: {error}")
+
+
+def write_with_response(client) -> bool | None:
+    """False when the write characteristic takes writes without response."""
+    try:
+        char = client.services.get_characteristic(WRITE_UUID)
+    except Exception:  # noqa: BLE001 - no service cache yet: let bleak decide
+        return None
+    if char is not None and "write-without-response" in char.properties:
+        return False
+    return None
 
 
 async def open_link(client) -> Link:
     """Start notifications on a connected client and run the key exchange if asked."""
     link = Link(client)
+    link.response = write_with_response(client)
     await client.start_notify(NOTIFY_UUID, link.on_notify)
     # Encrypted units send a challenge straight after notifications start.
     await asyncio.sleep(HANDSHAKE_WAIT)

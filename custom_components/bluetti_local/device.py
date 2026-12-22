@@ -10,7 +10,7 @@ from typing import Any
 from bleak.backends.device import BLEDevice
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
-from .protocol import Link, ProtocolError, open_link
+from .protocol import Link, ProtocolError, UnitRefused, open_link
 from .registers import POLL_BLOCKS, SCAN_BLOCK, SCAN_RANGES, decode
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,17 +67,27 @@ class EliteDevice:
         self.encrypted = self._link.encrypted
         return self._link
 
+    async def _read_blocks(self, link: Link) -> dict[int, list[int]]:
+        blocks: dict[int, list[int]] = {}
+        for start, count in POLL_BLOCKS:
+            res = await link.read(start, count)
+            if isinstance(res, list):
+                blocks[start] = res
+            else:
+                _LOGGER.debug("%s: block %s: %s", self.name, start, res)
+        return blocks
+
     async def poll(self) -> dict[str, float | int]:
-        """Read the poll blocks. Raises ProtocolError if nothing came back."""
+        """Read the poll blocks, reconnecting once if the link drops mid-read."""
         async with self._lock:
-            link = await self._ensure_link()
-            blocks: dict[int, list[int]] = {}
-            for start, count in POLL_BLOCKS:
-                res = await link.read(start, count)
-                if isinstance(res, list):
-                    blocks[start] = res
-                else:
-                    _LOGGER.debug("%s: block %s: %s", self.name, start, res)
+            try:
+                blocks = await self._read_blocks(await self._ensure_link())
+            except ProtocolError:
+                raise
+            except Exception as err:  # noqa: BLE001 - link dropped; try once more
+                _LOGGER.debug("%s: link dropped during poll (%s), reconnecting", self.name, err)
+                await self.disconnect()
+                blocks = await self._read_blocks(await self._ensure_link())
             if not blocks:
                 await self.disconnect()
                 raise ProtocolError("the unit didn't answer any reads")
@@ -85,15 +95,26 @@ class EliteDevice:
             return decode(blocks)
 
     async def write(self, address: int, value: int) -> None:
-        """Write one allowed setting, then read it back to check it took."""
+        """Write one allowed setting, then read it back to check it took.
+
+        If the link drops during the write, reconnect and read the setting
+        back: the write may still have landed.
+        """
         async with self._lock:
             link = await self._ensure_link()
-            await link.write(address, value)
+            try:
+                await link.write(address, value)
+            except UnitRefused:
+                raise
+            except Exception as err:  # noqa: BLE001 - checked by the read-back
+                _LOGGER.info(
+                    "%s: no answer to the write (%s); reconnecting to check it", self.name, err
+                )
+                await self.disconnect()
+                link = await self._ensure_link()
             res = await link.read(address, 1)
             if not isinstance(res, list) or res[0] != value:
-                raise ProtocolError(
-                    f"register {address} reads {res} after writing {value}"
-                )
+                raise ProtocolError(f"register {address} reads {res} after writing {value}")
 
     async def full_scan(self) -> None:
         """Read every range that answers, one block at a time between polls."""
