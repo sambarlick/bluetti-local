@@ -84,6 +84,17 @@ class EliteDevice:
             self.raw = blocks
             return decode(blocks)
 
+    async def write(self, address: int, value: int) -> None:
+        """Write one allowed setting, then read it back to check it took."""
+        async with self._lock:
+            link = await self._ensure_link()
+            await link.write(address, value)
+            res = await link.read(address, 1)
+            if not isinstance(res, list) or res[0] != value:
+                raise ProtocolError(
+                    f"register {address} reads {res} after writing {value}"
+                )
+
     async def full_scan(self) -> None:
         """Read every range that answers, one block at a time between polls."""
         blocks: dict[int, list[int]] = {}

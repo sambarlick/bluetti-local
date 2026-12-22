@@ -4,7 +4,7 @@ Reads a BLUETTI Elite 300 over Bluetooth in Home Assistant, with no cloud accoun
 
 It works through Home Assistant's Bluetooth, so it uses whichever adapter or ESPHome Bluetooth proxy hears the unit best. The link is encrypted the same way the BLUETTI app does it, and it's held open between polls.
 
-**Read only.** It only sends MODBUS read commands. Nothing on the unit is changed.
+**Writes only when you ask.** It reads with MODBUS read commands. The only setting it can change is charge speed, and only when you pick one. Nothing is written on install, startup or polling.
 
 ## Status
 
@@ -18,7 +18,10 @@ Early. Sensors marked confirmed have been checked against live readings from an 
 | Battery power (negative while charging) | Yes |
 | Grid frequency | Yes |
 | DC input power (solar), DC output power | No |
-| Charging mode, charge window limits, battery health | No |
+| Charge speed (Standard, Silent, Turbo) | Yes |
+| Charge window limits, battery health | No |
+
+A **Charge speed** picker sets Standard, Silent or Turbo (P03 on the unit's screen). After writing, it reads the setting back to check it took.
 
 A **Bluetooth link** sensor shows whether the link is up, and why not when it isn't.
 

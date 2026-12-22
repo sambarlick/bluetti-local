@@ -1,6 +1,8 @@
 """BLUETTI Bluetooth protocol: MODBUS reads over an encrypted BLE link.
 
-Only MODBUS function 0x03 (read holding registers) is built here.
+MODBUS function 0x03 (read holding registers) for reading, and 0x06 (write
+single register) only for the registers listed in WRITABLE, with the values
+listed there.
 
 Encryption handshake based on bluetti-bt-lib by Patrick762 (MIT licence),
 itself based on nhurman's bluetti_mqtt work.
@@ -48,8 +50,40 @@ def crc16_modbus(data: bytes) -> int:
     return crc
 
 
+# The only registers that may be written, and the values each accepts.
+WRITABLE: dict[int, frozenset[int]] = {
+    2020: frozenset({0, 1, 2}),  # charge speed: Standard, Silent, Turbo
+}
+
+
+def write_command(address: int, value: int) -> bytes:
+    """MODBUS 0x06 write single register, unit 1, for allowed values only."""
+    if value not in WRITABLE.get(address, frozenset()):
+        raise ProtocolError(f"writing {value} to register {address} isn't allowed")
+    body = struct.pack("!BBHH", 1, 0x06, address, value)
+    return body + struct.pack("<H", crc16_modbus(body))
+
+
+def write_complete(buf: bytes) -> bool:
+    return len(buf) >= 5 and buf[1] == 0x86 or len(buf) >= 8
+
+
+def parse_write_response(buf: bytes, address: int, value: int) -> str | None:
+    """None when the unit echoed the write, otherwise a short error."""
+    if len(buf) >= 5 and buf[1] == 0x86:
+        return f"exception {buf[2]}"
+    if len(buf) < 8:
+        return f"short reply ({len(buf)} of 8 bytes)"
+    frame = bytes(buf[:8])
+    if struct.unpack("<H", frame[-2:])[0] != crc16_modbus(frame[:-2]):
+        return "bad checksum"
+    if frame[:6] != struct.pack("!BBHH", 1, 0x06, address, value):
+        return "unexpected reply"
+    return None
+
+
 def read_command(start: int, count: int) -> bytes:
-    """MODBUS 0x03 read holding registers, unit 1. The only command built here."""
+    """MODBUS 0x03 read holding registers, unit 1."""
     body = struct.pack("!BBHH", 1, 0x03, start, count)
     return body + struct.pack("<H", crc16_modbus(body))
 
@@ -226,7 +260,7 @@ class Link:
         self._enc_buf = bytearray()
         self._resp = bytearray()
         self._waiter: asyncio.Future | None = None
-        self._count = 0
+        self._done = lambda _buf: False
 
     async def on_notify(self, _sender, data: bytearray) -> None:
         try:
@@ -268,24 +302,34 @@ class Link:
             data = plain
 
         self._resp.extend(data)
-        if self._waiter and not self._waiter.done() and response_complete(self._resp, self._count):
+        if self._waiter and not self._waiter.done() and self._done(self._resp):
             self._waiter.set_result(bytes(self._resp))
 
-    async def read(self, start: int, count: int) -> list[int] | str:
-        cmd = read_command(start, count)
-        assert cmd[1] == 0x03  # read only, never anything else
+    async def _request(self, cmd: bytes, done) -> bytes | None:
         if self.encrypted:
             cmd = Encryption.encrypt(cmd, self.enc.secure_key, None)
         self._resp = bytearray()
         self._enc_buf.clear()
-        self._count = count
+        self._done = done
         self._waiter = asyncio.get_running_loop().create_future()
         await self.client.write_gatt_char(WRITE_UUID, cmd)
         try:
-            buf = await asyncio.wait_for(self._waiter, READ_TIMEOUT)
+            return await asyncio.wait_for(self._waiter, READ_TIMEOUT)
         except asyncio.TimeoutError:
-            return parse_response(bytes(self._resp), count) if self._resp else "no reply"
-        return parse_response(buf, count)
+            return bytes(self._resp) if self._resp else None
+
+    async def read(self, start: int, count: int) -> list[int] | str:
+        buf = await self._request(
+            read_command(start, count), lambda b: response_complete(b, count)
+        )
+        return "no reply" if buf is None else parse_response(buf, count)
+
+    async def write(self, address: int, value: int) -> None:
+        """Write one allowed register. Raises ProtocolError if the unit didn't echo it."""
+        buf = await self._request(write_command(address, value), write_complete)
+        error = "no reply" if buf is None else parse_write_response(buf, address, value)
+        if error:
+            raise ProtocolError(f"write to register {address} failed: {error}")
 
 
 async def open_link(client) -> Link:

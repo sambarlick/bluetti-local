@@ -37,14 +37,27 @@ class FakeClient:
 
     def __init__(self):
         self.cb = None
+        self.writes = []  # (address, value) for every 0x06 the unit received
+        self.regs = {k: list(v) for k, v in REGS.items()}
 
     async def start_notify(self, _uuid, cb):
         self.cb = cb
 
     async def write_gatt_char(self, _uuid, data):
+        data = bytes(data)
+        if data[1] == 0x06:
+            addr, value = struct.unpack("!HH", data[2:6])
+            self.writes.append((addr, value))
+            for start, vals in self.regs.items():
+                if start <= addr < start + len(vals):
+                    vals[addr - start] = value
+            await self.cb(None, bytearray(data))  # the unit echoes a write
+            return
         assert data[1] == 0x03
-        start, count = struct.unpack("!HH", bytes(data[2:6]))
-        vals = (REGS.get(start, []) + [0] * count)[:count]
+        start, count = struct.unpack("!HH", data[2:6])
+        block = next((s for s in self.regs if s <= start < s + len(self.regs[s])), None)
+        vals = (self.regs[block][start - block:] if block is not None else [])
+        vals = (vals + [0] * count)[:count]
         body = bytes([1, 3, 2 * count]) + struct.pack(f"!{count}H", *vals)
         await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
 
@@ -137,6 +150,16 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert diag["full_scan_done"] is True
     assert diag["mapped"]["battery_power"]["value"] == -696
     assert diag["unknown_registers"]["1301"] == 1868
+    assert client.writes == []  # nothing is written on setup or polling
+    speed = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_charge_speed")
+    assert hass.states.get(speed).state == "silent"
+    assert hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charging_mode")).state == "silent"
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": speed, "option": "turbo"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert client.writes == [(2020, 2)]
+    assert hass.states.get(speed).state == "turbo"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -167,3 +190,44 @@ async def test_no_adapter_can_connect():
     device = dev_mod.EliteDevice(NAME, lambda: None, connect=AsyncMock())
     with pytest.raises(protocol.ProtocolError):
         await device.poll()
+
+
+def test_only_allowed_writes_are_built():
+    assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
+    for address, value in ((2020, 3), (2011, 0), (2022, 20)):
+        with pytest.raises(protocol.ProtocolError):
+            protocol.write_command(address, value)
+
+
+async def test_write_rejected_by_unit():
+    class Refuses(FakeClient):
+        async def write_gatt_char(self, uuid, data):
+            if bytes(data)[1] == 0x06:
+                body = bytes([1, 0x86, 2])
+                await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
+                return
+            await super().write_gatt_char(uuid, data)
+
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=Refuses()))
+    with pytest.raises(protocol.ProtocolError, match="exception 2"):
+        await device.write(2020, 0)
+
+
+async def test_encrypted_write_roundtrip():
+    key = bytes(range(32))
+
+    class Unit:
+        def __init__(self):
+            self.link = None
+
+        async def write_gatt_char(self, _uuid, data):
+            plain = protocol.Encryption.decrypt(bytes(data), key, None)
+            assert plain[1] == 0x06
+            await self.link.on_notify(None, bytearray(protocol.Encryption.encrypt(plain, key, None)))
+
+    unit = Unit()
+    link = protocol.Link(unit)
+    unit.link = link
+    link.encrypted = True
+    link.enc.secure_key = key
+    await link.write(2020, 0)  # raises if the echo doesn't match

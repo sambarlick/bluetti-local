@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
-from .registers import FIELDS
+from .registers import CHARGE_SPEEDS, FIELDS
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,7 +92,9 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
     "ac_input_voltage": _volt("ac_input_voltage"),
     "ac_output_voltage": _volt("ac_output_voltage"),
     "charging_mode": BluettiSensorDescription(
-        key="charging_mode", entity_category=EntityCategory.DIAGNOSTIC
+        key="charging_mode",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(CHARGE_SPEEDS.values()),
     ),
     "charge_window_lower": _percent("charge_window_lower", entity_category=EntityCategory.DIAGNOSTIC),
     "charge_window_upper": _percent("charge_window_upper", entity_category=EntityCategory.DIAGNOSTIC),
@@ -125,7 +127,10 @@ class BluettiSensor(BluettiEntity, SensorEntity):
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        return data.get(self.entity_description.key)
+        value = data.get(self.entity_description.key)
+        if self.entity_description.key == "charging_mode":
+            return CHARGE_SPEEDS.get(value)
+        return value
 
     @property
     def available(self) -> bool:

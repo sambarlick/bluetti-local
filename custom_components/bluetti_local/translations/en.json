@@ -49,7 +49,12 @@
         "name": "AC output voltage"
       },
       "charging_mode": {
-        "name": "Charging mode"
+        "name": "Charging mode",
+        "state": {
+          "standard": "Standard",
+          "silent": "Silent",
+          "turbo": "Turbo"
+        }
       },
       "charge_window_lower": {
         "name": "Charge window lower limit"
@@ -68,6 +73,16 @@
       },
       "ac_input_current": {
         "name": "AC input current"
+      }
+    },
+    "select": {
+      "charge_speed": {
+        "name": "Charge speed",
+        "state": {
+          "standard": "Standard",
+          "silent": "Silent",
+          "turbo": "Turbo"
+        }
       }
     }
   }

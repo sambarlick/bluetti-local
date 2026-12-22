@@ -60,7 +60,7 @@ FIELDS: tuple[Field, ...] = (
     Field("ac_input_voltage", 1314, 0.1, confirmed=True),
     Field("ac_input_current", 1315, 0.1, confirmed=True),
     Field("ac_output_voltage", 1511, 0.1, confirmed=True),
-    Field("charging_mode", 2020),
+    Field("charging_mode", 2020, confirmed=True),
     Field("charge_window_lower", 2022),
     Field("charge_window_upper", 2023),
     Field("battery_health", 6006),
@@ -70,6 +70,11 @@ FIELDS: tuple[Field, ...] = (
 KNOWN_OTHER: frozenset[int] = frozenset(
     {105, 1313, 6005, *range(110, 120), *range(1101, 1110), *range(6101, 6110)}
 )
+
+
+# Charge speed values, as the unit's screen shows them (P03)
+CHARGE_SPEEDS: dict[int, str] = {0: "standard", 1: "silent", 2: "turbo"}
+CHARGE_SPEED_ADDRESS = 2020
 
 
 def mapped_addresses() -> set[int]:

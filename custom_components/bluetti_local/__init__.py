@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SELECT, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> bool:
