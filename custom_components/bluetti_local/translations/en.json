@@ -1,0 +1,37 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose the BLUETTI power station to add.",
+        "data": {"address": "Device"}
+      },
+      "confirm": {
+        "description": "Add {name}? It's read over Bluetooth only. Nothing on the unit is changed."
+      }
+    },
+    "abort": {
+      "already_configured": "This power station is already set up.",
+      "no_devices_found": "No BLUETTI Elite 300 heard over Bluetooth."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "bluetooth_link": {"name": "Bluetooth link"}
+    },
+    "sensor": {
+      "battery_level": {"name": "Battery"},
+      "dc_output_power": {"name": "DC output power"},
+      "ac_output_power": {"name": "AC output power"},
+      "dc_input_power": {"name": "DC input power"},
+      "ac_input_power": {"name": "AC input power"},
+      "grid_frequency": {"name": "Grid frequency"},
+      "ac_input_voltage": {"name": "AC input voltage"},
+      "ac_output_voltage": {"name": "AC output voltage"},
+      "charging_mode": {"name": "Charging mode"},
+      "charge_window_lower": {"name": "Charge window lower limit"},
+      "charge_window_upper": {"name": "Charge window upper limit"},
+      "battery_health": {"name": "Battery health"}
+    }
+  }
+}

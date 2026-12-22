@@ -1,0 +1,309 @@
+"""BLUETTI Bluetooth protocol: MODBUS reads over an encrypted BLE link.
+
+Only MODBUS function 0x03 (read holding registers) is built here.
+
+Encryption handshake based on bluetti-bt-lib by Patrick762 (MIT licence),
+itself based on nhurman's bluetti_mqtt work.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import struct
+from enum import Enum
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import (
+    decode_dss_signature,
+    encode_dss_signature,
+)
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+READ_TIMEOUT = 3.0
+HANDSHAKE_WAIT = 3.0
+HANDSHAKE_TIMEOUT = 20.0
+
+
+class ProtocolError(Exception):
+    """The unit refused the link or answered badly."""
+
+
+NOTIFY_UUID = "0000ff01-0000-1000-8000-00805f9b34fb"
+WRITE_UUID = "0000ff02-0000-1000-8000-00805f9b34fb"
+
+# --------------------------------------------------------------------------
+# MODBUS (read only)
+# --------------------------------------------------------------------------
+
+
+def crc16_modbus(data: bytes) -> int:
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def read_command(start: int, count: int) -> bytes:
+    """MODBUS 0x03 read holding registers, unit 1. The only command built here."""
+    body = struct.pack("!BBHH", 1, 0x03, start, count)
+    return body + struct.pack("<H", crc16_modbus(body))
+
+
+def response_complete(buf: bytes, count: int) -> bool:
+    if len(buf) >= 5 and buf[1] == 0x83:
+        return True
+    return len(buf) >= 2 * count + 5
+
+
+def parse_response(buf: bytes, count: int) -> list[int] | str:
+    """Return register values, or a short error text."""
+    if len(buf) >= 5 and buf[1] == 0x83:
+        return f"exception {buf[2]}"
+    need = 2 * count + 5
+    if len(buf) < need:
+        return f"short reply ({len(buf)} of {need} bytes)"
+    frame = bytes(buf[:need])
+    if struct.unpack("<H", frame[-2:])[0] != crc16_modbus(frame[:-2]):
+        return "bad checksum"
+    if frame[1] != 0x03 or frame[2] != 2 * count:
+        return "unexpected reply"
+    return list(struct.unpack(f"!{count}H", frame[3:-2]))
+
+
+# --------------------------------------------------------------------------
+# Encryption (well-known keys from the BLUETTI app, as used by bluetti-bt-lib)
+# --------------------------------------------------------------------------
+
+LOCAL_AES_KEY = "459FC535808941F17091E0993EE3E93D"
+PRIVATE_KEY_L1 = "4F19A16E3E87BDD9BD24D3E5495B88041511943CBC8B969ADE9641D0F56AF337"
+PUBLIC_KEY_K2 = (
+    "3059301306072a8648ce3d020106082a8648ce3d03010703420004A73ABF5D2232C8C1C72E6830"
+    "4343C272495E3A8FD6F30EA96DE2F4B3CE60B251EE21AC667CF8A71E18B46B664EAEFFE3C489F2"
+    "4F695B6411DB7E22CCC85A8594"
+)
+SECP_256R1_PUBLIC_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
+KEX_MAGIC = b"**"
+AES_BLOCK = 16
+
+
+class MsgType(Enum):
+    CHALLENGE = 1
+    CHALLENGE_ACCEPTED = 3
+    PEER_PUBKEY = 4
+    OUR_PUBKEY = 5
+    PUBKEY_ACCEPTED = 6
+
+
+def hexsum(data: bytes, size: int) -> bytes:
+    return (sum(data) % (1 << (8 * size))).to_bytes(size, "big")
+
+
+def kex_frame(body: bytes) -> bytes:
+    return KEX_MAGIC + body + hexsum(body, 2)
+
+
+def kex_parts(buf: bytes) -> tuple[MsgType | int, bytes] | None:
+    """Split a '**' key exchange frame into its type and data. None if not one."""
+    if len(buf) < 6 or buf[:2] != KEX_MAGIC:
+        return None
+    body = buf[2:-2]
+    if hexsum(body, 2) != buf[-2:]:
+        raise ValueError("key exchange checksum mismatch")
+    try:
+        kind: MsgType | int = MsgType(body[0])
+    except ValueError:
+        kind = body[0]  # unknown type: ignored by the caller
+    return kind, bytes(body[2:])
+
+
+class Encryption:
+    def __init__(self) -> None:
+        self.iv: bytes | None = None
+        self.weak_key: bytes | None = None
+        self.secure_key: bytes | None = None
+        self._my_priv = None
+        self._peer_pub = None
+
+    @property
+    def ready(self) -> bool:
+        return self.secure_key is not None
+
+    def key_iv(self) -> tuple[bytes | None, bytes | None]:
+        if self.secure_key is None:
+            return self.weak_key, self.iv
+        return self.secure_key, None
+
+    @staticmethod
+    def decrypt(data: bytes, key: bytes, iv: bytes | None) -> bytes:
+        length = (data[0] << 8) + data[1]
+        if iv is None:
+            iv = hashlib.md5(data[2:6]).digest()
+            enc = data[6:]
+        else:
+            enc = data[2:]
+        if len(enc) % AES_BLOCK:
+            raise ValueError("not aligned to AES block size")
+        dec = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+        return (dec.update(enc) + dec.finalize())[:length]
+
+    @staticmethod
+    def encrypt(data: bytes, key: bytes, iv: bytes | None) -> bytes:
+        header = len(data).to_bytes(2, "big")
+        if iv is None:
+            seed = os.urandom(4)
+            iv = hashlib.md5(seed).digest()
+            header += seed
+        data = data + bytes((AES_BLOCK - len(data) % AES_BLOCK) % AES_BLOCK)
+        enc = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+        return header + enc.update(data) + enc.finalize()
+
+    @staticmethod
+    def expected_length(buf: bytes, iv: bytes | None) -> int | None:
+        if len(buf) < 2:
+            return None
+        length = (buf[0] << 8) + buf[1]
+        header = 6 if iv is None else 2
+        return header + ((length + AES_BLOCK - 1) // AES_BLOCK) * AES_BLOCK
+
+    def on_challenge(self, data: bytes) -> bytes:
+        if len(data) != 4:
+            raise ValueError("challenge has wrong length")
+        self.iv = hashlib.md5(data[::-1]).digest()
+        static = bytes.fromhex(LOCAL_AES_KEY)
+        self.weak_key = bytes(a ^ b for a, b in zip(self.iv, static))
+        return kex_frame(bytes.fromhex("0204") + self.iv[8:12])
+
+    def on_peer_pubkey(self, data: bytes) -> bytes:
+        if len(data) != 128:
+            raise ValueError("peer key message has wrong length")
+        pub, sig = data[:64], data[64:]
+        verifier = serialization.load_der_public_key(bytes.fromhex(PUBLIC_KEY_K2))
+        der = encode_dss_signature(
+            int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
+        )
+        verifier.verify(der, pub + self.iv, ec.ECDSA(hashes.SHA256()))
+        self._peer_pub = serialization.load_der_public_key(
+            bytes.fromhex(SECP_256R1_PUBLIC_PREFIX) + pub
+        )
+        self._my_priv = ec.generate_private_key(ec.SECP256R1())
+        my_pub = self._my_priv.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )[1:]
+        signer = ec.derive_private_key(
+            int.from_bytes(bytes.fromhex(PRIVATE_KEY_L1), "big"), ec.SECP256R1()
+        )
+        r, s = decode_dss_signature(
+            signer.sign(my_pub + self.iv, ec.ECDSA(hashes.SHA256()))
+        )
+        body = bytes.fromhex("0580") + my_pub + r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        return self.encrypt(kex_frame(body), self.weak_key, self.iv)
+
+    def on_key_accepted(self, data: bytes) -> None:
+        if data != b"\x00":
+            raise ValueError("unit refused our key")
+        self.secure_key = self._my_priv.exchange(ec.ECDH(), self._peer_pub)
+
+
+# --------------------------------------------------------------------------
+# Link: notifications in, commands out
+# --------------------------------------------------------------------------
+
+
+class Link:
+    """Handles notifications from the unit and request/response timing."""
+
+    def __init__(self, client) -> None:
+        self.client = client
+        self.enc = Encryption()
+        self.encrypted = False
+        self.handshake_error: str | None = None
+        self.handshake_done = asyncio.Event()
+        self._enc_buf = bytearray()
+        self._resp = bytearray()
+        self._waiter: asyncio.Future | None = None
+        self._count = 0
+
+    async def on_notify(self, _sender, data: bytearray) -> None:
+        try:
+            await self._handle(bytes(data))
+        except Exception as err:  # keep the notify callback alive
+            if not self.enc.ready:
+                self.handshake_error = f"{type(err).__name__}: {err}"
+                self.handshake_done.set()
+
+    async def _handle(self, data: bytes) -> None:
+        parts = kex_parts(data)
+        if parts is not None:
+            self.encrypted = True
+            kind, body = parts
+            if kind == MsgType.CHALLENGE:
+                await self.client.write_gatt_char(WRITE_UUID, self.enc.on_challenge(body))
+            return
+
+        if self.encrypted:
+            self._enc_buf.extend(data)
+            key, iv = self.enc.key_iv()
+            need = Encryption.expected_length(self._enc_buf, iv)
+            if need is None or len(self._enc_buf) < need:
+                return
+            frame = bytes(self._enc_buf[:need])
+            del self._enc_buf[:need]
+            plain = Encryption.decrypt(frame, key, iv)
+            parts = kex_parts(plain)
+            if parts is not None:
+                kind, body = parts
+                if kind == MsgType.PEER_PUBKEY:
+                    await self.client.write_gatt_char(
+                        WRITE_UUID, self.enc.on_peer_pubkey(body)
+                    )
+                elif kind == MsgType.PUBKEY_ACCEPTED:
+                    self.enc.on_key_accepted(body)
+                    self.handshake_done.set()
+                return
+            data = plain
+
+        self._resp.extend(data)
+        if self._waiter and not self._waiter.done() and response_complete(self._resp, self._count):
+            self._waiter.set_result(bytes(self._resp))
+
+    async def read(self, start: int, count: int) -> list[int] | str:
+        cmd = read_command(start, count)
+        assert cmd[1] == 0x03  # read only, never anything else
+        if self.encrypted:
+            cmd = Encryption.encrypt(cmd, self.enc.secure_key, None)
+        self._resp = bytearray()
+        self._enc_buf.clear()
+        self._count = count
+        self._waiter = asyncio.get_running_loop().create_future()
+        await self.client.write_gatt_char(WRITE_UUID, cmd)
+        try:
+            buf = await asyncio.wait_for(self._waiter, READ_TIMEOUT)
+        except asyncio.TimeoutError:
+            return parse_response(bytes(self._resp), count) if self._resp else "no reply"
+        return parse_response(buf, count)
+
+
+async def open_link(client) -> Link:
+    """Start notifications on a connected client and run the key exchange if asked."""
+    link = Link(client)
+    await client.start_notify(NOTIFY_UUID, link.on_notify)
+    # Encrypted units send a challenge straight after notifications start.
+    await asyncio.sleep(HANDSHAKE_WAIT)
+    if link.encrypted:
+        try:
+            await asyncio.wait_for(link.handshake_done.wait(), HANDSHAKE_TIMEOUT)
+        except asyncio.TimeoutError:
+            link.handshake_error = link.handshake_error or "no answer to key exchange"
+        if link.handshake_error or not link.enc.ready:
+            raise ProtocolError(f"key exchange failed: {link.handshake_error}")
+    return link
+
+
+def swap_string(words: list[int]) -> str:
+    raw = b"".join(struct.pack("<H", w) for w in words)
+    return raw.split(b"\x00")[0].decode("ascii", "replace").strip()

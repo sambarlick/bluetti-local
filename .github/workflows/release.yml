@@ -1,0 +1,61 @@
+name: Release
+
+# Creates a release automatically whenever main has a manifest version with no release yet.
+# Title: subject line of the commit that set the version (no version number; HACS shows it).
+# Notes: that commit's body, or notes generated from the commits since the last release.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: custom_components/bluetti_local/manifest.json
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for a new version
+        id: check
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('$MANIFEST'))['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already released, nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find the commit that set the version
+        if: steps.check.outputs.new == 'true'
+        run: |
+          sha=$(git log -1 --format=%H -- "$MANIFEST")
+          git log -1 --format=%s "$sha" > title.txt
+          git log -1 --format=%b "$sha" > notes.txt
+
+      - name: Package
+        if: steps.check.outputs.new == 'true'
+        run: |
+          cd custom_components/bluetti_local
+          zip -r "$GITHUB_WORKSPACE/bluetti_local.zip" . -x "__pycache__/*"
+
+      - name: Create the release
+        if: steps.check.outputs.new == 'true'
+        run: |
+          tag="v${{ steps.check.outputs.version }}"
+          args=(--title "$(cat title.txt)" --target "$GITHUB_SHA")
+          if [ -s notes.txt ] && grep -q '[^[:space:]]' notes.txt; then
+            args+=(--notes-file notes.txt)
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$tag" bluetti_local.zip "${args[@]}"

@@ -1,0 +1,18 @@
+{
+  "domain": "bluetti_local",
+  "name": "Bluetti Local",
+  "bluetooth": [
+    {"local_name": "EL300*", "connectable": false},
+    {"local_name": "AORA300*", "connectable": false}
+  ],
+  "codeowners": ["@sambarlick"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/sambarlick/bluetti-local",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/sambarlick/bluetti-local/issues",
+  "loggers": ["custom_components.bluetti_local"],
+  "requirements": [],
+  "version": "0.1.0"
+}
