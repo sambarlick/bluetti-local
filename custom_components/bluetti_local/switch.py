@@ -29,10 +29,9 @@ SWITCHES = (
     BluettiSwitchDescription(key="dc_eco", address=2014, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(key="power_lifting", address=2021, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(
-        key="child_lock", address=2072, on_value=16, off_value=32,
+        key="sleep", address=2013, on_value=4, off_value=3,
         entity_category=EntityCategory.CONFIG,
     ),
-
 )
 
 

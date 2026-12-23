@@ -116,8 +116,8 @@
       "power_lifting": {
         "name": "Power lifting"
       },
-      "child_lock": {
-        "name": "Child lock"
+      "sleep": {
+        "name": "Sleep"
       }
     },
     "number": {
@@ -131,6 +131,11 @@
     "button": {
       "find_registers": {
         "name": "Find registers"
+      }
+    },
+    "lock": {
+      "child_lock": {
+        "name": "Child lock"
       }
     }
   }

@@ -71,6 +71,7 @@ FIELDS: tuple[Field, ...] = (
     Field("ac_eco_hours", 2018),
     Field("ac_eco_watts", 2019),
     Field("working_mode", 2005, confirmed=True),
+    Field("sleep", 2013, confirmed=True),
     Field("charging_mode", 2020, confirmed=True),
     Field("power_lifting", 2021, confirmed=True),
     Field("charge_window_lower", 2022),

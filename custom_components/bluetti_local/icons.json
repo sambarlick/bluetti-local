@@ -70,11 +70,8 @@
       "power_lifting": {
         "default": "mdi:arm-flex"
       },
-      "child_lock": {
-        "default": "mdi:lock-open-variant",
-        "state": {
-          "on": "mdi:lock"
-        }
+      "sleep": {
+        "default": "mdi:power-sleep"
       }
     },
     "select": {

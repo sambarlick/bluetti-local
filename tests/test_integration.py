@@ -28,7 +28,7 @@ REGS = {
     1300: [499, 1868, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1871, 2347, 79, 0, 0, 0, 0],
     1510: [64850, 2344],
     2000: [0, 6668, 5904, 6189, 10, 1, 0, 0, 0, 0],
-    2010: [0, 1, 0, 0, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
+    2010: [0, 1, 0, 3, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
     2070: [0, 0, 32, 4, 20, 0, 2, 0, 0, 0],
     11010: [0, 0, 0, 0, 0, 0, 0, 0, 69, 0],
     6000: [0, 0, 0, 993, 658, 25, 100, 67, 34, 1],
@@ -194,12 +194,20 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert hass.states.get(wifi).state == "on"  # 69 = Wi-Fi on
     assert reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_wifi") is None
 
-    lock = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_child_lock")
-    assert hass.states.get(lock).state == "off"  # 32 = off
-    await hass.services.async_call("switch", "turn_on", {"entity_id": lock}, blocking=True)
-    assert client.writes[-1] == (2072, 16) and hass.states.get(lock).state == "on"
-    await hass.services.async_call("switch", "turn_off", {"entity_id": lock}, blocking=True)
-    assert client.writes[-1] == (2072, 32) and hass.states.get(lock).state == "off"
+    sleep = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_sleep")
+    assert hass.states.get(sleep).state == "off"  # 3 = awake
+    await hass.services.async_call("switch", "turn_on", {"entity_id": sleep}, blocking=True)
+    assert client.writes[-1] == (2013, 4) and hass.states.get(sleep).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": sleep}, blocking=True)
+    assert client.writes[-1] == (2013, 3) and hass.states.get(sleep).state == "off"
+
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_child_lock") is None
+    lock = reg.async_get_entity_id("lock", DOMAIN, f"{ADDRESS}_child_lock")
+    assert hass.states.get(lock).state == "unlocked"  # 32 = unlocked
+    await hass.services.async_call("lock", "lock", {"entity_id": lock}, blocking=True)
+    assert client.writes[-1] == (2072, 16) and hass.states.get(lock).state == "locked"
+    await hass.services.async_call("lock", "unlock", {"entity_id": lock}, blocking=True)
+    assert client.writes[-1] == (2072, 32) and hass.states.get(lock).state == "unlocked"
 
     lift = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_power_lifting")
     await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)

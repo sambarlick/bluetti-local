@@ -14,6 +14,7 @@ HIDDEN_BY_DEFAULT = ("_battery_health",)
 PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.LOCK,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
@@ -32,8 +33,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
             # Working mode: now a select that also sets it.
             registry.async_remove(ent.entity_id)
             continue
-        if ent.domain == "switch" and ent.unique_id.endswith("_wifi"):
-            # The unit ignores Wi-Fi writes; it's a read-only sensor now.
+        if ent.domain == "switch" and ent.unique_id.endswith(("_wifi", "_child_lock")):
+            # Wi-Fi: the unit ignores writes, so it's a read-only sensor now.
+            # Child lock: now a lock entity.
             registry.async_remove(ent.entity_id)
             continue
         if (
