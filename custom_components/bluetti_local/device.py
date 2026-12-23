@@ -17,8 +17,7 @@ from .registers import POLL_BLOCKS, SCAN_BLOCK, SCAN_RANGES, decode
 _LOGGER = logging.getLogger(__name__)
 
 WRITE_CHECKS = 10
-POLL_TIMEOUT = 60.0
-LINK_TIMEOUT = 30.0
+LINK_TIMEOUT = 60.0
 WRITE_CHECK_DELAY = 1.0
 
 
@@ -93,15 +92,11 @@ class EliteDevice:
 
     async def poll(self) -> dict[str, float | int]:
         """Read the poll blocks, reconnecting once if the link drops mid-read."""
+        # Each message to the unit has its own time limit (protocol.SEND_TIMEOUT and
+        # READ_TIMEOUT), so a stalled proxy can't hold the link. Connecting and the
+        # key exchange can be slow over a distant proxy, so they aren't cut short here.
         async with self._lock:
-            try:
-                async with asyncio.timeout(POLL_TIMEOUT) as limit:
-                    return await self._poll_locked()
-            except TimeoutError as err:
-                if not limit.expired():
-                    raise  # a connect timeout, not a stalled link
-                await self.disconnect()
-                raise ProtocolError("the unit stopped answering; reconnecting") from err
+            return await self._poll_locked()
 
     async def _poll_locked(self) -> dict[str, float | int]:
         try:
