@@ -16,6 +16,7 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "application_credentials",
     "bluetooth_adapters"
   ],
   "documentation": "https://github.com/sambarlick/bluetti-local",
@@ -26,5 +27,5 @@
     "custom_components.bluetti_local"
   ],
   "requirements": [],
-  "version": "0.2.2"
+  "version": "0.2.3"
 }

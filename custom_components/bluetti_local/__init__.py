@@ -6,6 +6,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from .cloud import async_setup_cloud, is_cloud_entry
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
 REPLACED_SENSORS = (
@@ -28,9 +29,15 @@ PLATFORMS = [
     Platform.SENSOR,
     Platform.SWITCH,
 ]
+CLOUD_PLATFORMS = [Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> bool:
+    if is_cloud_entry(entry):
+        entry.runtime_data = await async_setup_cloud(hass, entry)
+        await hass.config_entries.async_forward_entry_setups(entry, CLOUD_PLATFORMS)
+        return True
+
     # Every entity is on by default. Turn back on any that earlier versions
     # left disabled; ones the user turned off stay off.
     registry = er.async_get(hass)
@@ -91,7 +98,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: BluettiConfigEntry) ->
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> bool:
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    platforms = CLOUD_PLATFORMS if is_cloud_entry(entry) else PLATFORMS
+    unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
     if unloaded:
         await entry.runtime_data.async_shutdown()
     return unloaded

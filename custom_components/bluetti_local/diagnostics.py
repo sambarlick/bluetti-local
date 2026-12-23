@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from .cloud import CloudAccount
 from .coordinator import BluettiConfigEntry
 from .registers import FIELDS, unknown
 
@@ -14,6 +15,18 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: BluettiConfigEntry
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
+    if isinstance(coordinator, CloudAccount):
+        # The account's devices with every reading the cloud sends, to map them.
+        # The sign-in token isn't included.
+        return {
+            "last_update_success": coordinator.last_update_success,
+            "last_error": (
+                str(coordinator.last_exception)
+                if coordinator.last_exception and not coordinator.last_update_success
+                else None
+            ),
+            "devices": coordinator.data,
+        }
     device = coordinator.device
     # Don't hold up the download: show the latest readout, and start a new one
     # in the background for the next download.

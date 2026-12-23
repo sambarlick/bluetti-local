@@ -20,9 +20,13 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.icon import icon_for_battery_level
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .cloud import CLOUD_UNIQUE_ID, CloudAccount
+from .const import DOMAIN
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
 from .registers import FIELDS
@@ -136,6 +140,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
+    if isinstance(coordinator, CloudAccount):
+        async_add_entities([CloudAccountSensor(coordinator)])
+        return
     async_add_entities(
         [
             *(
@@ -187,3 +194,57 @@ class BluettiSensor(BluettiEntity, SensorEntity):
         if key in ("time_to_empty", "time_to_full"):
             key = "time_remaining"
         return super().available and key in (self.coordinator.data or {})
+
+
+class CloudAccountSensor(CoordinatorEntity[CloudAccount], SensorEntity):
+    """How many devices the Bluetti cloud account holds, and which."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "cloud_account"
+    _attr_native_unit_of_measurement = "devices"
+    _unrecorded_attributes = frozenset({"devices"})
+
+    def __init__(self, account: CloudAccount) -> None:
+        super().__init__(account)
+        self._attr_unique_id = f"{CLOUD_UNIQUE_ID}_account"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, CLOUD_UNIQUE_ID)},
+            manufacturer="BLUETTI",
+            name="Bluetti Cloud",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def available(self) -> bool:
+        # Stay available so a failed check shows its reason.
+        return True
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.coordinator.last_update_success:
+            return None
+        return len(self.coordinator.data or [])
+
+    @property
+    def icon(self) -> str:
+        if self.coordinator.last_update_success:
+            return "mdi:cloud-check-outline"
+        return "mdi:cloud-alert-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        devices = [
+            {
+                "serial": d.get("sn"),
+                "model": d.get("model"),
+                "name": d.get("name"),
+                "online": d.get("online"),
+                "readings": len(d.get("stateList") or []),
+            }
+            for d in (self.coordinator.data or [])
+        ]
+        error = self.coordinator.last_exception
+        return {
+            "devices": devices,
+            "last_error": str(error) if error and not self.coordinator.last_update_success else None,
+        }

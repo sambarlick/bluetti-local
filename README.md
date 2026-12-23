@@ -39,6 +39,12 @@ A **Bluetooth link** sensor shows whether the link is up, and why not when it is
 
 The Elite 300 can stop accepting Bluetooth connections (it still advertises, but as non-connectable). Switching it off and on again brings connections back. Holding the link open may keep it accepting; this is still being tested.
 
+## Bluetti cloud account (optional)
+
+You can also sign in to a Bluetti cloud account: Settings > Devices & services > Add integration > Bluetti Local > Bluetti cloud account. For now this only checks the sign-in. A **Cloud: Account** sensor shows how many devices the account holds, and lists them. Nothing is read from the devices or changed through the cloud yet.
+
+The sign-in uses the same Bluetti server details as Bluetti's own Home Assistant integration.
+
 ## Install
 
 Copy `custom_components/bluetti_local` into your Home Assistant `custom_components` folder, restart, then add **Bluetti Local** from Settings > Devices & services. Discovered units are offered automatically.

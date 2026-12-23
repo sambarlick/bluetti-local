@@ -97,6 +97,8 @@ async def test_user_flow(hass):
         return_value=[INFO, SimpleNamespace(name="Other", address="AA", rssi=-1)],
     ):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        assert r["type"] is FlowResultType.MENU
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "device"})
         assert r["type"] is FlowResultType.FORM
         with patch("custom_components.bluetti_local.async_setup_entry", return_value=True):
             r = await hass.config_entries.flow.async_configure(r["flow_id"], {CONF_ADDRESS: ADDRESS})
@@ -110,6 +112,7 @@ async def test_user_flow_nothing_found(hass):
         return_value=[],
     ):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "device"})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "no_devices_found"
 
 

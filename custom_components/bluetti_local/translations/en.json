@@ -3,6 +3,13 @@
     "flow_title": "{name}",
     "step": {
       "user": {
+        "title": "Add to Bluetti Local",
+        "menu_options": {
+          "device": "Elite 300 over Bluetooth",
+          "cloud": "Bluetti cloud account"
+        }
+      },
+      "device": {
         "description": "Choose the BLUETTI power station to add.",
         "data": {
           "address": "Device"
@@ -10,11 +17,31 @@
       },
       "confirm": {
         "description": "Add {name}? It's read over Bluetooth only. Nothing on the unit is changed."
+      },
+      "pick_implementation": {
+        "title": "Pick how to sign in"
+      },
+      "reauth_confirm": {
+        "title": "Sign in to Bluetti again",
+        "description": "The Bluetti cloud no longer accepts the saved sign-in. Sign in again to keep the account working."
       }
     },
     "abort": {
-      "already_configured": "This power station is already set up.",
-      "no_devices_found": "No BLUETTI Elite 300 heard over Bluetooth."
+      "already_configured": "This is already set up.",
+      "no_devices_found": "No BLUETTI Elite 300 heard over Bluetooth.",
+      "missing_configuration": "The Bluetti cloud sign-in isn't set up. Remove and re-add Bluetti Local's cloud account.",
+      "missing_credentials": "The Bluetti cloud sign-in details are missing.",
+      "authorize_url_timeout": "Timed out opening the Bluetti sign-in page.",
+      "no_url_available": "Home Assistant has no address set for the sign-in to return to. Set one under Settings > System > Network.",
+      "oauth_error": "Bluetti sent back a sign-in that couldn't be read.",
+      "oauth_failed": "Couldn't get a sign-in from Bluetti.",
+      "oauth_timeout": "Timed out waiting for Bluetti's sign-in.",
+      "oauth_unauthorized": "Bluetti refused the sign-in.",
+      "user_rejected_authorize": "The sign-in was cancelled: {error}",
+      "reauth_successful": "Signed in again."
+    },
+    "create_entry": {
+      "default": "Signed in to the Bluetti cloud."
     }
   },
   "entity": {
@@ -73,6 +100,9 @@
           "charging": "Charging",
           "discharging": "Discharging"
         }
+      },
+      "cloud_account": {
+        "name": "Cloud: Account"
       }
     },
     "select": {
