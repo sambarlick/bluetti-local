@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
+from .protocol import WRITABLE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,6 +54,9 @@ class BluettiNumber(BluettiEntity, NumberEntity):
 
     @property
     def available(self) -> bool:
+        # Settings whose register isn't confirmed yet stay unavailable and never write.
+        if self.entity_description.address not in WRITABLE:
+            return False
         return super().available and self.native_value is not None
 
     async def async_set_native_value(self, value: float) -> None:

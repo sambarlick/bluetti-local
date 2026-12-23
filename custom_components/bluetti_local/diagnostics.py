@@ -15,12 +15,17 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
     device = coordinator.device
-    blocks = {**device.scan, **device.raw}
+    fresh = await coordinator.async_fresh_scan()
+    blocks = {**device.scan, **device.raw}  # unknown list: newest values win
     return {
         "connected": device.connected,
         "encrypted": device.encrypted,
         "last_update_success": coordinator.last_update_success,
-        "last_error": str(coordinator.last_exception) if coordinator.last_exception else None,
+        "last_error": (
+            str(coordinator.last_exception)
+            if coordinator.last_exception and not coordinator.last_update_success
+            else None
+        ),
         "mapped": {
             f.key: {
                 "address": f.address,
@@ -30,7 +35,12 @@ async def async_get_config_entry_diagnostics(
             for f in FIELDS
         },
         "unknown_registers": unknown(blocks),
+        "last_write": device.last_write,
+        "last_poll": device.last_poll,
+        "poll_blocks": {str(k): v for k, v in sorted(device.raw.items())},
+        "last_full_scan": device.last_scan,
+        "full_scan_fresh": fresh,
         "full_scan_done": bool(device.scan),
         "refused_blocks": device.scan_refused,
-        "raw_blocks": {str(k): v for k, v in sorted(blocks.items())},
+        "full_scan_blocks": {str(k): v for k, v in sorted(device.scan.items())},
     }

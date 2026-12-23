@@ -33,10 +33,17 @@ class BluettiEntity(CoordinatorEntity[BluettiCoordinator]):
 
     async def _write(self, address: int, value: int, what: str, key: str) -> None:
         """Write one setting the user picked. The device reads it back to check."""
+        device = self.coordinator.device
         try:
-            await self.coordinator.device.write(address, value)
-            self.coordinator.async_set_updated_data({**(self.coordinator.data or {}), key: value})
+            await device.write(address, value)
         except ProtocolError as err:
             raise HomeAssistantError(f"Couldn't set {what}: {err}") from err
         except Exception as err:  # Bleak and timeout errors vary by backend
             raise HomeAssistantError(f"Couldn't set {what}: {type(err).__name__}: {err}") from err
+        finally:
+            # Show what the unit reads back, never the value we asked for.
+            res = (device.last_write or {}).get("read_back")
+            if isinstance(res, list) and (device.last_write or {}).get("address") == address:
+                self.coordinator.async_set_updated_data(
+                    {**(self.coordinator.data or {}), key: res[0]}
+                )

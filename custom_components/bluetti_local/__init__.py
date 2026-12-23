@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
@@ -17,6 +18,13 @@ PLATFORMS = [
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> bool:
+    # Every entity is on by default. Turn back on any that earlier versions
+    # left disabled; ones the user turned off stay off.
+    registry = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+            registry.async_update_entity(ent.entity_id, disabled_by=None)
+
     coordinator = BluettiCoordinator(hass, entry)
     # Don't block setup on the first read: the unit may be refusing connections.
     entry.runtime_data = coordinator

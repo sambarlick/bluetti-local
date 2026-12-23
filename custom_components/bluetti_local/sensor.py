@@ -123,8 +123,6 @@ class BluettiSensor(BluettiEntity, SensorEntity):
     def __init__(self, coordinator, description: BluettiSensorDescription, confirmed: bool) -> None:
         super().__init__(coordinator, description.key)
         self.entity_description = description
-        # Fields not yet checked against the unit start disabled.
-        self._attr_entity_registry_enabled_default = confirmed
 
     @property
     def native_value(self):

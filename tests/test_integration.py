@@ -68,6 +68,7 @@ class FakeClient:
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(protocol, "HANDSHAKE_WAIT", 0)
+    monkeypatch.setattr(dev_mod, "WRITE_CHECK_DELAY", 0)
 
 
 def test_decode():
@@ -139,14 +140,15 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert hass.states.get(battery).state == "25"
     ac_in = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_ac_input_power")
     assert hass.states.get(ac_in).state == "1873"
-    # Unconfirmed fields start disabled
+    # Every entity starts enabled
     dc_in = reg.async_get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_dc_input_power"))
-    assert dc_in.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert dc_in.disabled_by is None
     link = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_bluetooth_link")
     assert hass.states.get(link).state == "on"
     await hass.async_block_till_done(wait_background_tasks=True)  # first full scan
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    assert diag["raw_blocks"]["100"][2] == 25
+    assert diag["poll_blocks"]["100"][2] == 25
+    assert diag["last_poll"] and diag["last_full_scan"] and diag["full_scan_fresh"] is True
     assert diag["full_scan_done"] is True
     assert diag["mapped"]["battery_power"]["value"] == -696
     assert diag["unknown_registers"]["1301"] == 1868
@@ -160,6 +162,7 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.async_block_till_done()
     assert client.writes == [(2020, 2)]
     assert hass.states.get(speed).state == "turbo"
+    assert (await async_get_config_entry_diagnostics(hass, entry))["last_write"]["ok"] is True
 
     ac = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_ac_output")
     assert hass.states.get(ac).state == "on"
@@ -167,13 +170,14 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.async_block_till_done()
     assert client.writes[-1] == (2011, 0) and hass.states.get(ac).state == "off"
 
+    lift = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_power_lifting")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)
+    assert client.writes[-1] == (2021, 1) and hass.states.get(lift).state == "on"
+    # ECO controls stay unavailable, and never write, until ECO's registers are found
+    eco = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_ac_eco")
+    assert hass.states.get(eco).state == "unavailable"
     watts = reg.async_get_entity_id("number", DOMAIN, f"{ADDRESS}_ac_eco_watts")
-    assert hass.states.get(watts).state == "10"
-    await hass.services.async_call("number", "set_value", {"entity_id": watts, "value": 25}, blocking=True)
-    assert client.writes[-1] == (2019, 25)
-    with pytest.raises(Exception):  # outside the allowed range: never sent
-        await hass.services.async_call("number", "set_value", {"entity_id": watts, "value": 60}, blocking=True)
-    assert client.writes[-1] == (2019, 25)
+    assert hass.states.get(watts).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -208,7 +212,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 41), (2012, 0)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 
@@ -299,3 +303,114 @@ def test_write_without_response_when_allowed():
     assert protocol.write_with_response(client) is False
     char.properties = ["write"]
     assert protocol.write_with_response(client) is None
+
+
+async def test_earlier_disabled_entities_turned_back_on(hass, mock_bluetooth_adapters):
+    reg = er.async_get(hass)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS}, title=NAME)
+    entry.add_to_hass(hass)
+    old = reg.async_get_or_create(
+        "sensor", DOMAIN, f"{ADDRESS}_dc_input_power", config_entry=entry,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    mine = reg.async_get_or_create(
+        "sensor", DOMAIN, f"{ADDRESS}_battery_health", config_entry=entry,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    client = FakeClient()
+    with patch.object(dev_mod, "establish_connection", AsyncMock(return_value=client)), patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert reg.async_get(old.entity_id).disabled_by is None
+    assert reg.async_get(mine.entity_id).disabled_by is er.RegistryEntryDisabler.USER
+
+
+async def test_setting_applied_late_is_accepted():
+    class Late(FakeClient):
+        pending = None
+        reads = 0
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            data = bytes(data)
+            if data[1] == 0x06:
+                assert response is True  # setting writes ask for a write response
+                self.pending = struct.unpack("!HH", data[2:6])
+                await self.cb(None, bytearray(data))
+                return
+            self.reads += 1
+            if self.pending and self.reads > 3:  # the unit applies it a few reads later
+                addr, value = self.pending
+                self.regs[2010][addr - 2010] = value
+            await super().write_gatt_char(uuid, data, response)
+
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=Late()))
+    await device.write(2020, 2)
+    assert device.last_write["ok"] is True
+
+
+async def test_switch_shows_read_back_not_request(hass, mock_bluetooth_adapters):
+    class Reverts(FakeClient):
+        async def write_gatt_char(self, uuid, data, response=None):
+            if bytes(data)[1] == 0x06:
+                await self.cb(None, bytearray(bytes(data)))  # echoes, but keeps the old value
+                return
+            await super().write_gatt_char(uuid, data, response)
+
+    entry = await _setup(hass, AsyncMock(return_value=Reverts()))
+    reg = er.async_get(hass)
+    lift = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_power_lifting")
+    assert hass.states.get(lift).state == "off"
+    with pytest.raises(Exception, match="still reads"):
+        await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(lift).state == "off"
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["last_write"] == {
+        "address": 2021, "value": 1, "read_back": [0], "ok": False, "reconnected": False,
+    }
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_regular_scan_runs_on_the_event_loop(hass, mock_bluetooth_adapters):
+    """The 15-minute readout used to be started from a worker thread and never ran."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    entry = await _setup(hass, AsyncMock(return_value=FakeClient()))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    device = entry.runtime_data.device
+    first = device.last_scan
+    device.scan[100] = [0]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=16))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert device.scan[100][2] == 25 and device.scan_count == 2 and first
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_stalled_proxy_doesnt_freeze_polling(monkeypatch):
+    """A write to the unit that never returns must not hold the link forever."""
+    import asyncio
+
+    monkeypatch.setattr(protocol, "SEND_TIMEOUT", 0.05)
+
+    class Stalls(FakeClient):
+        stall = False
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            if Stalls.stall:
+                await asyncio.sleep(3600)
+            await super().write_gatt_char(uuid, data, response)
+
+    connect = AsyncMock(side_effect=lambda *a, **k: Stalls())
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=connect)
+    await device.poll()
+    Stalls.stall = True
+    with pytest.raises(Exception):
+        await device.poll()
+    Stalls.stall = False
+    assert (await device.poll())["battery_level"] == 25

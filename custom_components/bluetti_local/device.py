@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from collections.abc import Callable
 from typing import Any
 
@@ -14,6 +15,15 @@ from .protocol import Link, ProtocolError, UnitRefused, open_link
 from .registers import POLL_BLOCKS, SCAN_BLOCK, SCAN_RANGES, decode
 
 _LOGGER = logging.getLogger(__name__)
+
+WRITE_CHECKS = 10
+POLL_TIMEOUT = 60.0
+LINK_TIMEOUT = 30.0
+WRITE_CHECK_DELAY = 1.0
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class EliteDevice:
@@ -36,6 +46,10 @@ class EliteDevice:
         self.raw: dict[int, list[int]] = {}
         self.scan: dict[int, list[int]] = {}
         self.scan_refused: list[int] = []
+        self.last_write: dict | None = None
+        self.last_poll: str | None = None
+        self.last_scan: str | None = None
+        self.scan_count = 0
 
     def _on_disconnect(self, _client) -> None:
         _LOGGER.debug("%s: Bluetooth link closed", self.name)
@@ -60,7 +74,7 @@ class EliteDevice:
         self._client = client
         self.connected = True
         try:
-            self._link = await open_link(client)
+            self._link = await asyncio.wait_for(open_link(client), LINK_TIMEOUT)
         except Exception:
             await self.disconnect()
             raise
@@ -81,18 +95,29 @@ class EliteDevice:
         """Read the poll blocks, reconnecting once if the link drops mid-read."""
         async with self._lock:
             try:
-                blocks = await self._read_blocks(await self._ensure_link())
-            except ProtocolError:
-                raise
-            except Exception as err:  # noqa: BLE001 - link dropped; try once more
-                _LOGGER.debug("%s: link dropped during poll (%s), reconnecting", self.name, err)
+                async with asyncio.timeout(POLL_TIMEOUT) as limit:
+                    return await self._poll_locked()
+            except TimeoutError as err:
+                if not limit.expired():
+                    raise  # a connect timeout, not a stalled link
                 await self.disconnect()
-                blocks = await self._read_blocks(await self._ensure_link())
-            if not blocks:
-                await self.disconnect()
-                raise ProtocolError("the unit didn't answer any reads")
-            self.raw = blocks
-            return decode(blocks)
+                raise ProtocolError("the unit stopped answering; reconnecting") from err
+
+    async def _poll_locked(self) -> dict[str, float | int]:
+        try:
+            blocks = await self._read_blocks(await self._ensure_link())
+        except ProtocolError:
+            raise
+        except Exception as err:  # noqa: BLE001 - link dropped; try once more
+            _LOGGER.debug("%s: link dropped during poll (%s), reconnecting", self.name, err)
+            await self.disconnect()
+            blocks = await self._read_blocks(await self._ensure_link())
+        if not blocks:
+            await self.disconnect()
+            raise ProtocolError("the unit didn't answer any reads")
+        self.raw = blocks
+        self.last_poll = _now()
+        return decode(blocks)
 
     async def write(self, address: int, value: int) -> None:
         """Write one allowed setting, then read it back to check it took.
@@ -102,6 +127,8 @@ class EliteDevice:
         """
         async with self._lock:
             link = await self._ensure_link()
+            reconnected = False
+            self.last_write = None
             try:
                 await link.write(address, value)
             except UnitRefused:
@@ -112,9 +139,26 @@ class EliteDevice:
                 )
                 await self.disconnect()
                 link = await self._ensure_link()
-            res = await link.read(address, 1)
-            if not isinstance(res, list) or res[0] != value:
-                raise ProtocolError(f"register {address} reads {res} after writing {value}")
+                reconnected = True
+            # The unit can take a moment to apply a setting: check a few times.
+            res: list[int] | str = "no reply"
+            for _ in range(WRITE_CHECKS):
+                await asyncio.sleep(WRITE_CHECK_DELAY)
+                res = await link.read(address, 1)
+                if isinstance(res, list) and res[0] == value:
+                    break
+            self.last_write = {
+                "address": address,
+                "value": value,
+                "read_back": res,
+                "ok": isinstance(res, list) and res[0] == value,
+                "reconnected": reconnected,
+            }
+            if not self.last_write["ok"]:
+                raise ProtocolError(
+                    f"the unit still reads {res} at register {address} "
+                    f"{WRITE_CHECKS} seconds after writing {value}"
+                )
 
     async def full_scan(self) -> None:
         """Read every range that answers, one block at a time between polls."""
@@ -135,6 +179,8 @@ class EliteDevice:
                 else:
                     refused.append(addr)
         self.scan, self.scan_refused = blocks, refused
+        self.last_scan = _now()
+        self.scan_count += 1
 
     async def disconnect(self) -> None:
         client, self._client, self._link = self._client, None, None

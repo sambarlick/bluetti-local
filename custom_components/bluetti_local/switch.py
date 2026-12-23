@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
+from .protocol import WRITABLE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,6 +50,9 @@ class BluettiSwitch(BluettiEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
+        # Settings whose register isn't confirmed yet stay unavailable and never write.
+        if self.entity_description.address not in WRITABLE:
+            return False
         return super().available and self.is_on is not None
 
     async def async_turn_on(self, **kwargs: Any) -> None:

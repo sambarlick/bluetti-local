@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 READ_TIMEOUT = 3.0
 HANDSHAKE_WAIT = 3.0
+SEND_TIMEOUT = 5.0  # a proxy can stall a write to the unit; don't wait forever
 HANDSHAKE_TIMEOUT = 20.0
 
 
@@ -57,10 +58,6 @@ def crc16_modbus(data: bytes) -> int:
 # The only registers that may be written, and the values each accepts.
 WRITABLE: dict[int, frozenset[int]] = {
     2011: frozenset({0, 1}),  # AC output
-    2014: frozenset({0, 1}),  # DC ECO
-    2017: frozenset({0, 1}),  # AC ECO
-    2018: frozenset(range(1, 5)),  # AC ECO: hours before switching off
-    2019: frozenset(range(10, 41)),  # AC ECO: below this many watts
     2020: frozenset({0, 1, 2}),  # charge speed: Standard, Silent, Turbo
     2021: frozenset({0, 1}),  # power lifting
 }
@@ -320,14 +317,19 @@ class Link:
         if self._waiter and not self._waiter.done() and self._done(self._resp):
             self._waiter.set_result(bytes(self._resp))
 
-    async def _request(self, cmd: bytes, done) -> bytes | None:
+    async def _request(self, cmd: bytes, done, response: bool | None = None) -> bytes | None:
         if self.encrypted:
             cmd = Encryption.encrypt(cmd, self.enc.secure_key, None)
         self._resp = bytearray()
         self._enc_buf.clear()
         self._done = done
         self._waiter = asyncio.get_running_loop().create_future()
-        await self.client.write_gatt_char(WRITE_UUID, cmd, response=self.response)
+        await asyncio.wait_for(
+            self.client.write_gatt_char(
+                WRITE_UUID, cmd, response=self.response if response is None else response
+            ),
+            SEND_TIMEOUT,
+        )
         try:
             return await asyncio.wait_for(self._waiter, READ_TIMEOUT)
         except asyncio.TimeoutError:
@@ -341,7 +343,8 @@ class Link:
 
     async def write(self, address: int, value: int) -> None:
         """Write one allowed register. Raises ProtocolError if the unit didn't echo it."""
-        buf = await self._request(write_command(address, value), write_complete)
+        # Setting changes go with a write response, as other BLUETTI units need.
+        buf = await self._request(write_command(address, value), write_complete, response=True)
         error = "no reply" if buf is None else parse_write_response(buf, address, value)
         if error and error.startswith("exception"):
             raise UnitRefused(f"the unit refused the write to register {address}: {error}")

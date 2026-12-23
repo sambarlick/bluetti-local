@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -47,6 +48,7 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             self.hass, self._scan_soon, timedelta(minutes=SCAN_MINUTES)
         )
 
+    @callback
     def _scan_soon(self, _now=None) -> None:
         if self._scan_task and not self._scan_task.done():
             return
@@ -55,6 +57,23 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         self._scan_task = self.config_entry.async_create_background_task(
             self.hass, self.device.full_scan(), "bluetti_local register scan"
         )
+
+    async def async_fresh_scan(self, timeout: float = 90) -> bool:
+        """Read every register now (for a diagnostics download). True if it finished."""
+        before = self.device.scan_count
+        if self._scan_task and not self._scan_task.done():
+            task = self._scan_task
+        elif self.device.connected:
+            task = self._scan_task = self.config_entry.async_create_background_task(
+                self.hass, self.device.full_scan(), "bluetti_local register scan"
+            )
+        else:
+            return False
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout)
+        except TimeoutError:
+            return False
+        return self.device.scan_count != before
 
     async def _async_update_data(self) -> dict[str, float | int]:
         try:
