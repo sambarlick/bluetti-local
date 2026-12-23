@@ -98,6 +98,9 @@
       },
       "child_lock": {
         "name": "Child lock"
+      },
+      "wifi": {
+        "name": "Wi-Fi"
       }
     },
     "number": {

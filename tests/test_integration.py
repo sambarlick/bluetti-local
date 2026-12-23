@@ -29,6 +29,7 @@ REGS = {
     1510: [64850, 2344],
     2010: [0, 1, 0, 0, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
     2070: [0, 0, 32, 4, 20, 0, 2, 0, 0, 0],
+    11010: [0, 0, 0, 0, 0, 0, 0, 0, 69, 0],
     6000: [0, 0, 0, 993, 658, 25, 100, 67, 34, 1],
 }
 
@@ -182,6 +183,13 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.services.async_call("switch", "turn_on", {"entity_id": dc}, blocking=True)
     assert client.writes[-1] == (2012, 1) and hass.states.get(dc).state == "on"
 
+    wifi = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_wifi")
+    assert hass.states.get(wifi).state == "on"  # 69 = Wi-Fi on
+    await hass.services.async_call("switch", "turn_off", {"entity_id": wifi}, blocking=True)
+    assert client.writes[-1] == (11018, 4) and hass.states.get(wifi).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": wifi}, blocking=True)
+    assert client.writes[-1] == (11018, 69) and hass.states.get(wifi).state == "on"
+
     lock = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_child_lock")
     assert hass.states.get(lock).state == "off"  # 32 = off
     await hass.services.async_call("switch", "turn_on", {"entity_id": lock}, blocking=True)
@@ -231,7 +239,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0), (2072, 1), (2072, 0)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0), (2072, 1), (2072, 0), (11018, 1), (11018, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 

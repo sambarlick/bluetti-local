@@ -17,6 +17,7 @@ POLL_BLOCKS: tuple[tuple[int, int], ...] = (
     (1510, 2),
     (2010, 14),
     (2072, 1),  # child lock
+    (11018, 1),  # Wi-Fi status
     (6000, 10),
 )
 
@@ -72,6 +73,7 @@ FIELDS: tuple[Field, ...] = (
     Field("power_lifting", 2021, confirmed=True),
     Field("charge_window_lower", 2022),
     Field("child_lock", 2072, confirmed=True),
+    Field("wifi", 11018, confirmed=True),
     Field("charge_window_upper", 2023),
     Field("battery_health", 6006),
 )
