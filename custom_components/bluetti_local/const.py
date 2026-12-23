@@ -13,3 +13,5 @@ BACKOFF_SECONDS = 60
 RESTART_AFTER_MINUTES = 10
 RESTART_EVERY_MINUTES = 30
 CONF_RESTART_BUTTONS = "proxy_restart_buttons"
+# Longest one poll may take, connecting included, before it counts as failed.
+POLL_TIMEOUT_SECONDS = 150

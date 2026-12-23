@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -9,6 +10,7 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -20,6 +22,7 @@ from .const import (
     BACKOFF_SECONDS,
     CONF_RESTART_BUTTONS,
     DOMAIN,
+    POLL_TIMEOUT_SECONDS,
     RESTART_AFTER_MINUTES,
     RESTART_EVERY_MINUTES,
     UPDATE_SECONDS,
@@ -54,7 +57,9 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         self._sweep_store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.sweep")
         self._unsub_scan = None
         self.failures = 0
-        self.down_since = None
+        # Counted as down from start-up until the first good poll.
+        self.down_since = dt_util.utcnow()
+        self.poll_started = None
         self.last_restart: dict | None = None
 
     def start_scans(self) -> None:
@@ -125,8 +130,31 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             )
         return sorted(paths, key=lambda p: p["rssi"] or -999, reverse=True)
 
-    def _restart_buttons(self) -> dict[str, str]:
-        return dict(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {})
+    def found_restart_buttons(self) -> dict[str, str]:
+        """Each proxy's own restart button, found from the device it's on."""
+        devices = er.async_get(self.hass)
+        found = {}
+        for bt_entry in self.hass.config_entries.async_entries("bluetooth"):
+            device_id = bt_entry.data.get("source_device_id")
+            source = bt_entry.data.get("source") or bt_entry.unique_id
+            if not device_id or not source or not dr.async_get(self.hass).async_get(device_id):
+                continue
+            for ent in er.async_entries_for_device(devices, device_id):
+                if (
+                    ent.domain == "button"
+                    and (ent.device_class or ent.original_device_class) == "restart"
+                    and ent.disabled_by is None
+                ):
+                    found[source] = ent.entity_id
+                    break
+        return found
+
+    def restart_buttons(self) -> dict[str, str]:
+        """Buttons found automatically, with any picked in Configure taking over."""
+        return {
+            **self.found_restart_buttons(),
+            **(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {}),
+        }
 
     async def _maybe_restart_proxy(self) -> None:
         """Restart the proxy the unit last connected through, if it's been down long."""
@@ -135,8 +163,12 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             return
         if self.last_restart and now - self.last_restart["at"] < timedelta(minutes=RESTART_EVERY_MINUTES):
             return
-        proxy = self.device.last_proxy or {}
-        button = self._restart_buttons().get(proxy.get("source") or "")
+        proxy = self.device.last_proxy
+        if not proxy:
+            # Not connected since start-up: restart the one that hears the unit best.
+            paths = self.connection_paths()
+            proxy = {"source": paths[0]["source"], "name": paths[0]["name"]} if paths else {}
+        button = self.restart_buttons().get(proxy.get("source") or "")
         if not button:
             return
         self.last_restart = {"at": now, "proxy": proxy.get("name"), "button": button}
@@ -159,8 +191,20 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             self.update_interval = timedelta(seconds=BACKOFF_SECONDS)
 
     async def _async_update_data(self) -> dict[str, float | int]:
+        self.poll_started = dt_util.utcnow()
+        limit = asyncio.timeout(POLL_TIMEOUT_SECONDS)
         try:
-            data = await self.device.poll()
+            async with limit:
+                data = await self.device.poll()
+        except TimeoutError as err:
+            await self.device.disconnect()
+            self._failed()
+            await self._maybe_restart_proxy()
+            if limit.expired():
+                raise UpdateFailed(
+                    f"no answer within {POLL_TIMEOUT_SECONDS} seconds, connecting included"
+                ) from err
+            raise UpdateFailed(f"TimeoutError: {err}") from err
         except ProtocolError as err:
             self._failed()
             await self._maybe_restart_proxy()
@@ -170,6 +214,8 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             self._failed()
             await self._maybe_restart_proxy()
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err
+        finally:
+            self.poll_started = None
         self.failures = 0
         self.down_since = None
         self.update_interval = timedelta(seconds=UPDATE_SECONDS)

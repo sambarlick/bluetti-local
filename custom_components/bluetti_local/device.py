@@ -110,8 +110,10 @@ class EliteDevice:
             return await self._poll_locked()
 
     async def _poll_locked(self) -> dict[str, float | int]:
+        # A failed connection isn't tried again here: the connector already retried it.
+        link = await self._ensure_link()
         try:
-            blocks = await self._read_blocks(await self._ensure_link())
+            blocks = await self._read_blocks(link)
         except ProtocolError:
             raise
         except Exception as err:  # noqa: BLE001 - link dropped; try once more

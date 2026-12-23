@@ -678,17 +678,99 @@ async def test_backoff_and_restart_of_last_proxy(hass, mock_bluetooth_adapters):
 
 
 async def test_options_flow_saves_restart_buttons(hass, mock_bluetooth_adapters):
-    scanner = SimpleNamespace(name="nano-c6", source="8C:FD:49:15:A0:4A", connectable=True)
+    from homeassistant.components.bluetooth import BaseHaRemoteScanner
+
+    class Proxy(BaseHaRemoteScanner):
+        def __init__(self, name, source):
+            self.name, self.source, self.connectable = name, source, True
+
+    scanner = Proxy("nano-c6", "8C:FD:49:15:A0:4A")
+    local = SimpleNamespace(name="hci0", source="AA:BB:CC:DD:EE:FF", connectable=True)
     entry = await _setup(hass, AsyncMock(return_value=FakeClient()))
     with patch(
         "custom_components.bluetti_local.config_flow.async_current_scanners",
-        return_value=[scanner],
+        return_value=[scanner, local],
     ):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         assert result["type"] is FlowResultType.FORM
+        assert [str(k) for k in result["data_schema"].schema] == ["nano-c6 (8C:FD:49:15:A0:4A)"]
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"nano-c6 (8C:FD:49:15:A0:4A)": "button.nano_c6_restart"}
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["proxy_restart_buttons"] == {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_hung_poll_counts_as_failed(hass, mock_bluetooth_adapters, monkeypatch):
+    """A connection that never finishes still counts as a failed poll."""
+    import asyncio
+
+    from custom_components.bluetti_local import coordinator as coord_mod
+
+    monkeypatch.setattr(coord_mod, "POLL_TIMEOUT_SECONDS", 0.05)
+
+    async def hangs(*_a, **_k):
+        await asyncio.sleep(3600)
+
+    entry = await _setup(hass, hangs)
+    coordinator = entry.runtime_data
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.down_since is not None  # down from start-up
+    assert coordinator.failures == 1
+    assert "no answer within" in str(coordinator.last_exception)
+    assert coordinator.poll_started is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_failed_connect_isnt_doubled():
+    connect = AsyncMock(side_effect=TimeoutError())
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=connect)
+    with pytest.raises(TimeoutError):
+        await device.poll()
+    assert connect.call_count == 1
+
+
+async def test_restart_button_found_and_used_without_a_connection(hass, mock_bluetooth_adapters):
+    """Each proxy's own restart button is found from its device. With no connection
+    since start-up, the proxy that hears the unit best is restarted."""
+    from datetime import timedelta
+
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    esp_entry = MockConfigEntry(domain="esphome", title="nano-c6")
+    esp_entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=esp_entry.entry_id, identifiers={("esphome", "nano-c6")}
+    )
+    er.async_get(hass).async_get_or_create(
+        "button", "esphome", "nano-c6-restart", device_id=device.id,
+        original_device_class="restart", suggested_object_id="nano_c6_restart",
+    )
+    er.async_get(hass).async_get_or_create(
+        "button", "esphome", "nano-c6-other", device_id=device.id,
+        suggested_object_id="nano_c6_other",
+    )
+    MockConfigEntry(
+        domain="bluetooth", unique_id="8C:FD:49:15:A0:4A",
+        data={"source": "8C:FD:49:15:A0:4A", "source_device_id": device.id},
+    ).add_to_hass(hass)
+
+    entry = await _setup(hass, AsyncMock(side_effect=TimeoutError()))
+    coordinator = entry.runtime_data
+    assert coordinator.restart_buttons() == {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}
+    presses = async_mock_service(hass, "button", "press")
+    coordinator.down_since = dt_util.utcnow() - timedelta(minutes=11)
+    paths = [{"name": "nano-c6", "source": "8C:FD:49:15:A0:4A", "rssi": -37, "failures": 8}]
+    with patch.object(coordinator, "connection_paths", return_value=paths), patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ), patch.object(dev_mod, "establish_connection", AsyncMock(side_effect=TimeoutError())):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in presses] == ["button.nano_c6_restart"]
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["restart_buttons_found_automatically"] == {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}
     assert await hass.config_entries.async_unload(entry.entry_id)

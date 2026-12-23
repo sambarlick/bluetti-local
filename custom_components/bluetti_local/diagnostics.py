@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .cloud import CloudAccount
 from .coordinator import BluettiConfigEntry
@@ -33,6 +34,7 @@ async def async_get_config_entry_diagnostics(
     refreshing = coordinator.start_scan()
     blocks = {**device.scan, **device.raw}  # unknown list: newest values win
     return {
+        "downloaded_at": dt_util.utcnow().isoformat(timespec="seconds"),
         "connected": device.connected,
         "encrypted": device.encrypted,
         "last_update_success": coordinator.last_update_success,
@@ -60,7 +62,11 @@ async def async_get_config_entry_diagnostics(
             if coordinator.last_restart
             else None
         ),
-        "proxy_restart_buttons": dict(entry.options.get("proxy_restart_buttons") or {}),
+        "proxy_restart_buttons": coordinator.restart_buttons(),
+        "restart_buttons_found_automatically": coordinator.found_restart_buttons(),
+        "poll_running_since": (
+            coordinator.poll_started.isoformat() if coordinator.poll_started else None
+        ),
         "last_poll": device.last_poll,
         "poll_blocks": {str(k): v for k, v in sorted(device.raw.items())},
         "last_full_scan": device.last_scan,

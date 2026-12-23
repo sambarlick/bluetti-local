@@ -13,6 +13,7 @@ from homeassistant.components.application_credentials import (
     async_import_client_credential,
 )
 from homeassistant.components.bluetooth import (
+    BaseHaRemoteScanner,
     BluetoothServiceInfoBleak,
     async_current_scanners,
     async_discovered_service_info,
@@ -155,9 +156,15 @@ class BluettiLocalOptionsFlow(OptionsFlow):
         scanners = {
             f"{s.name} ({s.source})": s.source
             for s in async_current_scanners(self.hass)
-            if s.connectable
+            # Only proxies: an adapter built into this machine has no restart button.
+            if s.connectable and isinstance(s, BaseHaRemoteScanner)
         }
-        current = dict(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {})
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        current = (
+            coordinator.restart_buttons()
+            if hasattr(coordinator, "restart_buttons")
+            else dict(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {})
+        )
         if user_input is not None:
             buttons = {
                 source: user_input[label]
