@@ -183,12 +183,9 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.services.async_call("switch", "turn_on", {"entity_id": dc}, blocking=True)
     assert client.writes[-1] == (2012, 1) and hass.states.get(dc).state == "on"
 
-    wifi = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_wifi")
+    wifi = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_wifi")
     assert hass.states.get(wifi).state == "on"  # 69 = Wi-Fi on
-    await hass.services.async_call("switch", "turn_off", {"entity_id": wifi}, blocking=True)
-    assert client.writes[-1] == (11018, 4) and hass.states.get(wifi).state == "off"
-    await hass.services.async_call("switch", "turn_on", {"entity_id": wifi}, blocking=True)
-    assert client.writes[-1] == (11018, 69) and hass.states.get(wifi).state == "on"
+    assert reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_wifi") is None
 
     lock = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_child_lock")
     assert hass.states.get(lock).state == "off"  # 32 = off
@@ -403,8 +400,8 @@ async def test_switch_shows_read_back_not_request(hass, mock_bluetooth_adapters)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_regular_scan_runs_on_the_event_loop(hass, mock_bluetooth_adapters):
-    """The 15-minute readout used to be started from a worker thread and never ran."""
+async def test_no_regular_full_readout(hass, mock_bluetooth_adapters):
+    """The full readout runs once at start-up and on diagnostics downloads only."""
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
@@ -417,7 +414,7 @@ async def test_regular_scan_runs_on_the_event_loop(hass, mock_bluetooth_adapters
     device.scan[100] = [0]
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=16))
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert device.scan[100][2] == 25 and device.scan_count == 2 and first
+    assert device.scan[100] == [0] and device.scan_count == 1 and first
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

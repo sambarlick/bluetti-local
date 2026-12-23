@@ -19,7 +19,7 @@ async def async_setup_entry(
     entry: BluettiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([LinkSensor(entry.runtime_data)])
+    async_add_entities([LinkSensor(entry.runtime_data), WifiSensor(entry.runtime_data)])
 
 
 class LinkSensor(BluettiEntity, BinarySensorEntity):
@@ -45,3 +45,31 @@ class LinkSensor(BluettiEntity, BinarySensorEntity):
             if self.coordinator.last_update_success
             else str(self.coordinator.last_exception),
         }
+
+
+# Register 11018 reads 69 with the unit's Wi-Fi on and 4 with it off. The unit
+# accepts writes to it but ignores them, so this is read-only.
+WIFI_ON, WIFI_OFF = 69, 4
+
+
+class WifiSensor(BluettiEntity, BinarySensorEntity):
+    """Whether the unit's own Wi-Fi is on."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "wifi")
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self._value("wifi")
+        if value == WIFI_ON:
+            return True
+        if value == WIFI_OFF:
+            return False
+        return None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._value("wifi") is not None

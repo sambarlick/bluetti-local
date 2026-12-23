@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, SCAN_MINUTES, UPDATE_SECONDS
+from .const import DOMAIN, UPDATE_SECONDS
 from .device import EliteDevice
 from .protocol import ProtocolError
 
@@ -45,10 +45,8 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         self._unsub_scan = None
 
     def start_scans(self) -> None:
-        """Read every register now and then, for the diagnostics."""
-        self._unsub_scan = async_track_time_interval(
-            self.hass, self._scan_soon, timedelta(minutes=SCAN_MINUTES)
-        )
+        """The full readout only runs when diagnostics are downloaded, so it
+        doesn't share the link with normal updates every 15 minutes."""
 
     @callback
     def _scan_soon(self, _now=None) -> None:

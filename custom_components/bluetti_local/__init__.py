@@ -30,6 +30,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
             # Time remaining: split into Time to empty and Time to full.
             registry.async_remove(ent.entity_id)
             continue
+        if ent.domain == "switch" and ent.unique_id.endswith("_wifi"):
+            # The unit ignores Wi-Fi writes; it's a read-only sensor now.
+            registry.async_remove(ent.entity_id)
+            continue
         if ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
             registry.async_update_entity(ent.entity_id, disabled_by=None)
 

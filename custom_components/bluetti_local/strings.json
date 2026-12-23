@@ -21,6 +21,9 @@
     "binary_sensor": {
       "bluetooth_link": {
         "name": "Bluetooth link"
+      },
+      "wifi": {
+        "name": "Wi-Fi"
       }
     },
     "sensor": {
@@ -98,9 +101,6 @@
       },
       "child_lock": {
         "name": "Child lock"
-      },
-      "wifi": {
-        "name": "Wi-Fi"
       }
     },
     "number": {

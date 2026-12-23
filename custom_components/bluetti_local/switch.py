@@ -32,10 +32,7 @@ SWITCHES = (
         key="child_lock", address=2072, on_value=16, off_value=32,
         entity_category=EntityCategory.CONFIG,
     ),
-    BluettiSwitchDescription(
-        key="wifi", address=11018, on_value=69, off_value=4,
-        entity_category=EntityCategory.CONFIG,
-    ),
+
 )
 
 
