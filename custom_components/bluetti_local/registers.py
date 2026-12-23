@@ -92,9 +92,15 @@ KNOWN_OTHER: frozenset[int] = frozenset(
 CHARGE_SPEEDS: dict[int, str] = {0: "standard", 1: "silent", 2: "turbo"}
 CHARGE_SPEED_ADDRESS = 2020
 
-# Working mode (register 2005), as the official integration names it. Read-only
-# until every mode is mapped: Standard and Time Control UPS both read 4.
-WORKING_MODES: dict[int, str] = {1: "Customised UPS", 4: "Standard or Time Control UPS"}
+# Working mode (register 2005), as read off the unit for each mode set in the
+# official integration.
+WORKING_MODES: dict[int, str] = {
+    1: "customised_ups",
+    2: "pv_priority_ups",
+    4: "standard_ups",
+    5: "time_control_ups",
+}
+WORKING_MODE_ADDRESS = 2005
 
 
 def mapped_addresses() -> set[int]:

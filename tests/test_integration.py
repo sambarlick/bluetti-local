@@ -168,8 +168,8 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert client.writes == []  # nothing is written on setup or polling
     speed = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_charge_speed")
     assert hass.states.get(speed).state == "silent"
-    mode = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_working_mode"))
-    assert mode.state == "1" and mode.attributes["mode"] == "Customised UPS"
+    mode = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_working_mode")
+    assert hass.states.get(mode).state == "customised_ups"
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charging_mode") is None  # the select shows it
     await hass.services.async_call(
         "select", "select_option", {"entity_id": speed, "option": "turbo"}, blocking=True
@@ -559,3 +559,16 @@ async def test_battery_health_turned_off_once(hass, mock_bluetooth_adapters):
     assert entry.minor_version == 2
     assert await hass.config_entries.async_unload(entry.entry_id)
 
+
+
+async def test_working_mode_select_writes_mapped_modes(hass, mock_bluetooth_adapters):
+    client = FakeClient()
+    await _setup(hass, AsyncMock(return_value=client))
+    reg = er.async_get(hass)
+    mode = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_working_mode")
+    for option, value in (("pv_priority_ups", 2), ("time_control_ups", 5), ("standard_ups", 4), ("customised_ups", 1)):
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": mode, "option": option}, blocking=True
+        )
+        assert client.writes[-1] == (2005, value) and hass.states.get(mode).state == option
+    assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_working_mode") is None

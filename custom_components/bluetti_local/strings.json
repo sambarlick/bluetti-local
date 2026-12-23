@@ -79,9 +79,6 @@
           "charging": "Charging",
           "discharging": "Discharging"
         }
-      },
-      "working_mode": {
-        "name": "Working mode"
       }
     },
     "select": {
@@ -91,6 +88,15 @@
           "standard": "Standard",
           "silent": "Silent",
           "turbo": "Turbo"
+        }
+      },
+      "working_mode": {
+        "name": "Working mode",
+        "state": {
+          "customised_ups": "Customised UPS",
+          "pv_priority_ups": "PV Priority UPS",
+          "standard_ups": "Standard UPS",
+          "time_control_ups": "Time Control UPS"
         }
       }
     },

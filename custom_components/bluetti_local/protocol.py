@@ -59,6 +59,7 @@ def crc16_modbus(data: bytes) -> int:
 WRITABLE: dict[int, frozenset[int]] = {
     2011: frozenset({0, 1}),  # AC output
     2012: frozenset({0, 1}),  # DC output
+    2005: frozenset({1, 2, 4, 5}),  # working mode
     2020: frozenset({0, 1, 2}),  # charge speed: Standard, Silent, Turbo
     2021: frozenset({0, 1}),  # power lifting
     2072: frozenset({16, 32}),  # child lock: 16 on, 32 off

@@ -8,7 +8,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
-REPLACED_SENSORS = ("_charging_mode", "_time_remaining")
+REPLACED_SENSORS = ("_charging_mode", "_time_remaining", "_working_mode")
 HIDDEN_BY_DEFAULT = ("_battery_health",)
 
 PLATFORMS = [
@@ -29,6 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
         if ent.domain == "sensor" and ent.unique_id.endswith(REPLACED_SENSORS):
             # Charging mode: the Charge speed select shows the same value.
             # Time remaining: split into Time to empty and Time to full.
+            # Working mode: now a select that also sets it.
             registry.async_remove(ent.entity_id)
             continue
         if ent.domain == "switch" and ent.unique_id.endswith("_wifi"):

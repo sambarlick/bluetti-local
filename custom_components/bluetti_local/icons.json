@@ -52,9 +52,6 @@
       },
       "charge_window_upper": {
         "default": "mdi:battery-high"
-      },
-      "working_mode": {
-        "default": "mdi:home-lightning-bolt-outline"
       }
     },
     "switch": {
@@ -83,6 +80,9 @@
     "select": {
       "charge_speed": {
         "default": "mdi:speedometer"
+      },
+      "working_mode": {
+        "default": "mdi:home-lightning-bolt-outline"
       }
     },
     "number": {
