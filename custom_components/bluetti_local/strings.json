@@ -138,5 +138,13 @@
         "name": "Child Lock"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Proxy restart buttons",
+        "description": "Pick the button that restarts each Bluetooth adapter or proxy. If the unit stays out of reach for 10 minutes, Bluetti Local presses the button of the proxy it last connected through, at most once every 30 minutes. Leave a proxy blank to never restart it."
+      }
+    }
   }
 }

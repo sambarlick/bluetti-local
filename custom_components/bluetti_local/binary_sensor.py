@@ -25,6 +25,8 @@ async def async_setup_entry(
 class LinkSensor(BluettiEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # Signal strengths change every poll; keep them out of the history database.
+    _unrecorded_attributes = frozenset({"paths", "failed_polls"})
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "bluetooth_link")
@@ -39,11 +41,20 @@ class LinkSensor(BluettiEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self):
+        c = self.coordinator
+        restart = c.last_restart
         return {
-            "encrypted": self.coordinator.device.encrypted,
-            "last_error": None
-            if self.coordinator.last_update_success
-            else str(self.coordinator.last_exception),
+            "encrypted": c.device.encrypted,
+            "last_error": None if c.last_update_success else str(c.last_exception),
+            "proxy": (c.device.last_proxy or {}).get("name"),
+            "paths": [
+                f"{p['name']} ({p['rssi']} dBm, {p['failures'] or 0} failures)"
+                for p in c.connection_paths()
+            ],
+            "failed_polls": c.failures,
+            "last_proxy_restart": None
+            if not restart
+            else f"{restart['proxy']} at {restart['at'].isoformat()}",
         }
 
 

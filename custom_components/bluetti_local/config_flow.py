@@ -8,12 +8,20 @@ import voluptuous as vol
 
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
+    async_current_scanners,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import callback
+from homeassistant.helpers import selector
 
-from .const import DOMAIN, NAME_PREFIXES
+from .const import CONF_RESTART_BUTTONS, DOMAIN, NAME_PREFIXES
 
 
 def _is_elite(info: BluetoothServiceInfoBleak) -> bool:
@@ -23,6 +31,11 @@ def _is_elite(info: BluetoothServiceInfoBleak) -> bool:
 class BluettiLocalConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     MINOR_VERSION = 3
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return BluettiLocalOptionsFlow()
 
     def __init__(self) -> None:
         self._discovered: dict[str, str] = {}
@@ -76,3 +89,35 @@ class BluettiLocalConfigFlow(ConfigFlow, domain=DOMAIN):
                 )}
             ),
         )
+
+
+class BluettiLocalOptionsFlow(OptionsFlow):
+    """Match each Bluetooth adapter or proxy to a button that restarts it."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        scanners = {
+            f"{s.name} ({s.source})": s.source
+            for s in async_current_scanners(self.hass)
+            if s.connectable
+        }
+        current = dict(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {})
+        if user_input is not None:
+            buttons = {
+                source: user_input[label]
+                for label, source in scanners.items()
+                if user_input.get(label)
+            }
+            return self.async_create_entry(data={CONF_RESTART_BUTTONS: buttons})
+        schema = {}
+        for label, source in scanners.items():
+            key = (
+                vol.Optional(label, description={"suggested_value": current[source]})
+                if source in current
+                else vol.Optional(label)
+            )
+            schema[key] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="button")
+            )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

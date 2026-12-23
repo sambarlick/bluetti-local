@@ -613,3 +613,79 @@ async def test_charge_upper_limit_number(hass, mock_bluetooth_adapters):
             "number", "set_value", {"entity_id": lower, "value": 60}, blocking=True
         )
     assert client.writes[-1] == (2022, 15)
+
+
+async def test_backoff_and_restart_of_last_proxy(hass, mock_bluetooth_adapters):
+    """After repeated failures it polls less often, and after 10 minutes down it
+    presses the restart button of the proxy it last connected through."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    client = FakeClient()
+    client._connected_scanner = SimpleNamespace(source="8C:FD:49:15:A0:4A", name="nano-c6")
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=NAME, data={CONF_ADDRESS: ADDRESS}, unique_id=ADDRESS,
+        version=1, minor_version=3,
+        options={"proxy_restart_buttons": {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ), patch.object(dev_mod, "establish_connection", AsyncMock(return_value=client)):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.device.last_proxy == {"source": "8C:FD:49:15:A0:4A", "name": "nano-c6"}
+    # Our button platform loads HA's button service, so replace it after setup.
+    presses = async_mock_service(hass, "button", "press")
+
+    await coordinator.device.disconnect()
+    failing = AsyncMock(side_effect=TimeoutError("no answer"))
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ), patch.object(dev_mod, "establish_connection", failing):
+        for _ in range(4):
+            await coordinator.async_refresh()
+        assert coordinator.failures == 4
+        assert coordinator.update_interval == timedelta(seconds=60)
+        assert presses == []  # not down for 10 minutes yet
+        coordinator.down_since = dt_util.utcnow() - timedelta(minutes=11)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert [c.data["entity_id"] for c in presses] == ["button.nano_c6_restart"]
+        await coordinator.async_refresh()  # not again within 30 minutes
+        await hass.async_block_till_done()
+        assert len(presses) == 1
+
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ), patch.object(dev_mod, "establish_connection", AsyncMock(return_value=FakeClient())):
+        await coordinator.async_refresh()
+    assert coordinator.failures == 0 and coordinator.down_since is None
+    assert coordinator.update_interval == timedelta(seconds=15)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["last_proxy_restart"]["button"] == "button.nano_c6_restart"
+    assert "connection_paths" in diag
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_options_flow_saves_restart_buttons(hass, mock_bluetooth_adapters):
+    scanner = SimpleNamespace(name="nano-c6", source="8C:FD:49:15:A0:4A", connectable=True)
+    entry = await _setup(hass, AsyncMock(return_value=FakeClient()))
+    with patch(
+        "custom_components.bluetti_local.config_flow.async_current_scanners",
+        return_value=[scanner],
+    ):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["type"] is FlowResultType.FORM
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"nano-c6 (8C:FD:49:15:A0:4A)": "button.nano_c6_restart"}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["proxy_restart_buttons"] == {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}
+    assert await hass.config_entries.async_unload(entry.entry_id)

@@ -52,6 +52,7 @@ class EliteDevice:
         self.scan_count = 0
         self.sweep: dict[int, list[int]] = {}
         self.sweep_status: str = "not run"
+        self.last_proxy: dict | None = None
 
     def _on_disconnect(self, _client) -> None:
         _LOGGER.debug("%s: Bluetooth link closed", self.name)
@@ -75,6 +76,13 @@ class EliteDevice:
         )
         self._client = client
         self.connected = True
+        # Which adapter or proxy HA connected through (HA's wrapper keeps it).
+        scanner = getattr(client, "_connected_scanner", None)
+        if scanner is not None:
+            self.last_proxy = {
+                "source": getattr(scanner, "source", None),
+                "name": getattr(scanner, "name", None),
+            }
         try:
             self._link = await asyncio.wait_for(open_link(client), LINK_TIMEOUT)
         except Exception:

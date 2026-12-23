@@ -13,7 +13,17 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, UPDATE_SECONDS
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    BACKOFF_AFTER_FAILURES,
+    BACKOFF_SECONDS,
+    CONF_RESTART_BUTTONS,
+    DOMAIN,
+    RESTART_AFTER_MINUTES,
+    RESTART_EVERY_MINUTES,
+    UPDATE_SECONDS,
+)
 from .device import EliteDevice
 from .protocol import ProtocolError
 
@@ -43,6 +53,9 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         self._sweep_task = None
         self._sweep_store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.sweep")
         self._unsub_scan = None
+        self.failures = 0
+        self.down_since = None
+        self.last_restart: dict | None = None
 
     def start_scans(self) -> None:
         """The full readout only runs when diagnostics are downloaded, so it
@@ -94,17 +107,75 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         )
         return True
 
+    def connection_paths(self) -> list[dict]:
+        """Every adapter or proxy that can currently reach the unit."""
+        paths = []
+        for dev in bluetooth.async_scanner_devices_by_address(
+            self.hass, self.address, connectable=True
+        ):
+            scanner = dev.scanner
+            failures = getattr(scanner, "_connection_failures", None)
+            paths.append(
+                {
+                    "name": scanner.name,
+                    "source": scanner.source,
+                    "rssi": dev.advertisement.rssi,
+                    "failures": failures(self.address) if callable(failures) else None,
+                }
+            )
+        return sorted(paths, key=lambda p: p["rssi"] or -999, reverse=True)
+
+    def _restart_buttons(self) -> dict[str, str]:
+        return dict(self.config_entry.options.get(CONF_RESTART_BUTTONS) or {})
+
+    async def _maybe_restart_proxy(self) -> None:
+        """Restart the proxy the unit last connected through, if it's been down long."""
+        now = dt_util.utcnow()
+        if self.down_since is None or now - self.down_since < timedelta(minutes=RESTART_AFTER_MINUTES):
+            return
+        if self.last_restart and now - self.last_restart["at"] < timedelta(minutes=RESTART_EVERY_MINUTES):
+            return
+        proxy = self.device.last_proxy or {}
+        button = self._restart_buttons().get(proxy.get("source") or "")
+        if not button:
+            return
+        self.last_restart = {"at": now, "proxy": proxy.get("name"), "button": button}
+        _LOGGER.warning(
+            "%s: no Bluetooth link since %s, restarting %s",
+            self.device.name, self.down_since.isoformat(), proxy.get("name"),
+        )
+        try:
+            await self.hass.services.async_call(
+                "button", "press", {"entity_id": button}, blocking=True
+            )
+        except Exception as err:  # noqa: BLE001 - a missing button shouldn't break polling
+            self.last_restart["error"] = str(err)
+
+    def _failed(self) -> None:
+        self.failures += 1
+        if self.down_since is None:
+            self.down_since = dt_util.utcnow()
+        if self.failures >= BACKOFF_AFTER_FAILURES:
+            self.update_interval = timedelta(seconds=BACKOFF_SECONDS)
+
     async def _async_update_data(self) -> dict[str, float | int]:
         try:
             data = await self.device.poll()
-            if not self.device.scan:
-                self._scan_soon()
-            return data
         except ProtocolError as err:
+            self._failed()
+            await self._maybe_restart_proxy()
             raise UpdateFailed(str(err)) from err
         except Exception as err:  # Bleak and timeout errors vary by backend
             await self.device.disconnect()
+            self._failed()
+            await self._maybe_restart_proxy()
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err
+        self.failures = 0
+        self.down_since = None
+        self.update_interval = timedelta(seconds=UPDATE_SECONDS)
+        if not self.device.scan:
+            self._scan_soon()
+        return data
 
     async def async_shutdown(self) -> None:
         if self._unsub_scan:

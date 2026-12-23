@@ -38,6 +38,16 @@ async def async_get_config_entry_diagnostics(
         },
         "unknown_registers": unknown(blocks),
         "last_write": device.last_write,
+        "last_proxy": device.last_proxy,
+        "connection_paths": coordinator.connection_paths(),
+        "failed_polls": coordinator.failures,
+        "down_since": coordinator.down_since.isoformat() if coordinator.down_since else None,
+        "last_proxy_restart": (
+            {**coordinator.last_restart, "at": coordinator.last_restart["at"].isoformat()}
+            if coordinator.last_restart
+            else None
+        ),
+        "proxy_restart_buttons": dict(entry.options.get("proxy_restart_buttons") or {}),
         "last_poll": device.last_poll,
         "poll_blocks": {str(k): v for k, v in sorted(device.raw.items())},
         "last_full_scan": device.last_scan,
