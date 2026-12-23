@@ -88,6 +88,9 @@
       },
       "ac_eco_watts": {
         "default": "mdi:flash-outline"
+      },
+      "charge_window_upper": {
+        "default": "mdi:battery-high"
       }
     },
     "button": {

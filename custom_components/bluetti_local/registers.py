@@ -77,7 +77,7 @@ FIELDS: tuple[Field, ...] = (
     Field("charge_window_lower", 2022),
     Field("child_lock", 2072, confirmed=True),
     Field("wifi", 11018, confirmed=True),
-    Field("charge_window_upper", 2023),
+    Field("charge_window_upper", 2023, confirmed=True),
     Field("battery_health", 6006),
     # 0 idle, 1 charging, 2 discharging: matched the battery power in 18 of 19 readouts.
     Field("battery_state", 6009, confirmed=True),

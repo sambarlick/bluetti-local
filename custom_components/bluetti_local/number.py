@@ -1,11 +1,11 @@
-"""AC ECO thresholds. Each writes to the unit only when set by the user."""
+"""Charge upper limit and AC ECO thresholds. Each writes to the unit only when set by the user."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
-from homeassistant.const import EntityCategory, UnitOfPower, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -20,6 +20,12 @@ class BluettiNumberDescription(NumberEntityDescription):
 
 
 NUMBERS = (
+    # The battery stops charging from mains at this level. Kept to 60-100%.
+    BluettiNumberDescription(
+        key="charge_window_upper", address=2023, native_min_value=60, native_max_value=100,
+        native_step=1, native_unit_of_measurement=PERCENTAGE,
+        mode=NumberMode.BOX, entity_category=EntityCategory.CONFIG,
+    ),
     BluettiNumberDescription(
         key="ac_eco_hours", address=2018, native_min_value=1, native_max_value=4,
         native_step=1, native_unit_of_measurement=UnitOfTime.HOURS,

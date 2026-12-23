@@ -54,9 +54,6 @@
       "charge_window_lower": {
         "name": "Charge window lower limit"
       },
-      "charge_window_upper": {
-        "name": "Charge window upper limit"
-      },
       "battery_health": {
         "name": "Battery health"
       },
@@ -79,6 +76,9 @@
           "charging": "Charging",
           "discharging": "Discharging"
         }
+      },
+      "charge_window_upper": {
+        "name": "Charge window upper limit"
       }
     },
     "select": {
@@ -126,6 +126,9 @@
       },
       "ac_eco_watts": {
         "name": "AC ECO switch-off below"
+      },
+      "charge_window_upper": {
+        "name": "Charge upper limit"
       }
     },
     "button": {

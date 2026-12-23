@@ -580,3 +580,22 @@ async def test_working_mode_select_writes_mapped_modes(hass, mock_bluetooth_adap
         )
         assert client.writes[-1] == (2005, value) and hass.states.get(mode).state == option
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_working_mode") is None
+
+
+async def test_charge_upper_limit_number(hass, mock_bluetooth_adapters):
+    client = FakeClient()
+    await _setup(hass, AsyncMock(return_value=client))
+    reg = er.async_get(hass)
+    upper = reg.async_get_entity_id("number", DOMAIN, f"{ADDRESS}_charge_window_upper")
+    assert float(hass.states.get(upper).state) == 80
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": upper, "value": 90}, blocking=True
+    )
+    assert client.writes[-1] == (2023, 90) and float(hass.states.get(upper).state) == 90
+    with pytest.raises(Exception):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": upper, "value": 50}, blocking=True
+        )
+    assert client.writes[-1] == (2023, 90)
+    sensor = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charge_window_upper")
+    assert float(hass.states.get(sensor).state) == 90  # kept for debugging
