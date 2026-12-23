@@ -58,7 +58,7 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             self.hass, self.device.full_scan(), "bluetti_local register scan"
         )
 
-    async def async_fresh_scan(self, timeout: float = 90) -> bool:
+    async def async_fresh_scan(self, timeout: float = 240) -> bool:
         """Read every register now (for a diagnostics download). True if it finished."""
         before = self.device.scan_count
         if self._scan_task and not self._scan_task.done():

@@ -170,6 +170,11 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.async_block_till_done()
     assert client.writes[-1] == (2011, 0) and hass.states.get(ac).state == "off"
 
+    dc = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_dc_output")
+    assert hass.states.get(dc).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": dc}, blocking=True)
+    assert client.writes[-1] == (2012, 1) and hass.states.get(dc).state == "on"
+
     lift = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_power_lifting")
     await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)
     assert client.writes[-1] == (2021, 1) and hass.states.get(lift).state == "on"
@@ -212,7 +217,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 0)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 
@@ -414,3 +419,39 @@ async def test_stalled_proxy_doesnt_freeze_polling(monkeypatch):
         await device.poll()
     Stalls.stall = False
     assert (await device.poll())["battery_level"] == 25
+
+
+async def test_scan_reads_refused_blocks_one_by_one(monkeypatch):
+    """A block with one missing register is refused whole; its others are still read."""
+    monkeypatch.setattr(protocol, "READ_TIMEOUT", 0.01)
+
+    class Picky(FakeClient):
+        missing = {2095}
+        silent_from = 2120  # nothing answers from here on in this range
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            data = bytes(data)
+            if data[1] == 0x03:
+                start, count = struct.unpack("!HH", data[2:6])
+                if 2090 <= start < 2200:
+                    if start >= self.silent_from:
+                        return  # no reply at all
+                    if any(a in self.missing for a in range(start, start + count)):
+                        body = bytes([1, 0x83, 2])
+                        await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
+                        return
+                    vals = [a - 2000 for a in range(start, start + count)]
+                    body = bytes([1, 3, 2 * count]) + struct.pack(f"!{count}H", *vals)
+                    await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
+                    return
+            await super().write_gatt_char(uuid, data, response)
+
+    unit = Picky()
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=unit))
+    await device.poll()
+    await device.full_scan()
+    assert 2090 in device.scan_refused
+    assert device.scan[2096] == [96] and 2095 not in device.scan  # read one by one
+    assert device.scan[2100][0] == 100  # range goes on after a refused block
+    assert 2120 in device.scan_refused and 2130 not in device.scan_refused  # stops when silent
+    assert device.scan[6000]  # later ranges still read

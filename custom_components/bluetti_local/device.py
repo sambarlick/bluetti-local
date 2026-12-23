@@ -156,26 +156,45 @@ class EliteDevice:
                 )
 
     async def full_scan(self) -> None:
-        """Read every range that answers, one block at a time between polls."""
+        """Read every range that answers, one block at a time between polls.
+
+        When the unit refuses a block (one missing register spoils the whole
+        read), its registers are read one at a time. A range stops at its first
+        block that gets no answer at all.
+        """
         blocks: dict[int, list[int]] = {}
         refused: list[int] = []
         for start, end in SCAN_RANGES:
             for addr in range(start, end, SCAN_BLOCK):
-                async with self._lock:
-                    if self._link is None or not self.connected:
-                        return  # link dropped; try again next time
-                    try:
-                        res = await self._link.read(addr, SCAN_BLOCK)
-                    except Exception as err:  # noqa: BLE001 - the next poll reconnects
-                        _LOGGER.debug("%s: scan stopped at %s: %s", self.name, addr, err)
-                        return
+                res = await self._scan_read(addr, SCAN_BLOCK)
+                if res is None:
+                    return  # link dropped; try again next time
                 if isinstance(res, list):
                     blocks[addr] = res
-                else:
-                    refused.append(addr)
+                    continue
+                refused.append(addr)
+                if not res.startswith("exception"):
+                    break  # silent: nothing more in this range
+                for one in range(addr, addr + SCAN_BLOCK):
+                    single = await self._scan_read(one, 1)
+                    if single is None:
+                        return
+                    if isinstance(single, list):
+                        blocks[one] = single
         self.scan, self.scan_refused = blocks, refused
         self.last_scan = _now()
         self.scan_count += 1
+
+    async def _scan_read(self, addr: int, count: int) -> list[int] | str | None:
+        """One read for the full scan. None means the link is gone."""
+        async with self._lock:
+            if self._link is None or not self.connected:
+                return None
+            try:
+                return await self._link.read(addr, count)
+            except Exception as err:  # noqa: BLE001 - the next poll reconnects
+                _LOGGER.debug("%s: scan stopped at %s: %s", self.name, addr, err)
+                return None
 
     async def disconnect(self) -> None:
         client, self._client, self._link = self._client, None, None

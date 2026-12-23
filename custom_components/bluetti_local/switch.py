@@ -22,6 +22,7 @@ class BluettiSwitchDescription(SwitchEntityDescription):
 
 SWITCHES = (
     BluettiSwitchDescription(key="ac_output", address=2011),
+    BluettiSwitchDescription(key="dc_output", address=2012),
     BluettiSwitchDescription(key="ac_eco", address=2017, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(key="dc_eco", address=2014, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(key="power_lifting", address=2021, entity_category=EntityCategory.CONFIG),

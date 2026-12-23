@@ -89,6 +89,9 @@
       "ac_output": {
         "name": "AC output"
       },
+      "dc_output": {
+        "name": "DC output"
+      },
       "ac_eco": {
         "name": "AC ECO"
       },
