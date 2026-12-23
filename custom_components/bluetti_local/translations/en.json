@@ -20,10 +20,10 @@
   "entity": {
     "binary_sensor": {
       "bluetooth_link": {
-        "name": "Connection Bluetooth"
+        "name": "Connection: Bluetooth"
       },
       "wifi": {
-        "name": "Connection Wi-Fi"
+        "name": "Connection: Wi-Fi"
       }
     },
     "sensor": {
@@ -102,10 +102,10 @@
         "name": "DC Output"
       },
       "ac_eco": {
-        "name": "AC ECO"
+        "name": "ECO: AC"
       },
       "dc_eco": {
-        "name": "DC ECO"
+        "name": "ECO: DC"
       },
       "power_lifting": {
         "name": "Power Lifting"
@@ -116,10 +116,10 @@
     },
     "number": {
       "ac_eco_hours": {
-        "name": "AC ECO Switch-Off Time"
+        "name": "ECO: AC Switch-Off Time"
       },
       "ac_eco_watts": {
-        "name": "AC ECO Switch-Off Below"
+        "name": "ECO: AC Switch-Off Below"
       },
       "charge_window_upper": {
         "name": "Charge Upper Limit"

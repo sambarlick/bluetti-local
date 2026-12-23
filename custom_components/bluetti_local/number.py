@@ -36,11 +36,13 @@ NUMBERS = (
         key="ac_eco_hours", address=2018, native_min_value=1, native_max_value=4,
         native_step=1, native_unit_of_measurement=UnitOfTime.HOURS,
         mode=NumberMode.BOX, entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
     BluettiNumberDescription(
         key="ac_eco_watts", address=2019, native_min_value=10, native_max_value=40,
         native_step=1, native_unit_of_measurement=UnitOfPower.WATT,
         mode=NumberMode.BOX, entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
 )
 

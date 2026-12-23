@@ -213,10 +213,11 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)
     assert client.writes[-1] == (2021, 1) and hass.states.get(lift).state == "on"
     # ECO controls stay unavailable, and never write, until ECO's registers are found
-    eco = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_ac_eco")
-    assert hass.states.get(eco).state == "unavailable"
-    watts = reg.async_get_entity_id("number", DOMAIN, f"{ADDRESS}_ac_eco_watts")
-    assert hass.states.get(watts).state == "unavailable"
+    # ECO controls start turned off until their registers are found
+    for domain, key in (("switch", "ac_eco"), ("switch", "dc_eco"), ("number", "ac_eco_watts"), ("number", "ac_eco_hours")):
+        eco = reg.async_get_entity_id(domain, DOMAIN, f"{ADDRESS}_{key}")
+        assert reg.async_get(eco).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(eco) is None
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -556,6 +557,7 @@ async def test_battery_health_turned_off_once(hass, mock_bluetooth_adapters):
     )
     entry.add_to_hass(hass)
     health = reg.async_get_or_create("sensor", DOMAIN, f"{ADDRESS}_battery_health", config_entry=entry)
+    eco = reg.async_get_or_create("switch", DOMAIN, f"{ADDRESS}_ac_eco", config_entry=entry)
     client = FakeClient()
     with patch.object(dev_mod, "establish_connection", AsyncMock(return_value=client)), patch(
         "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
@@ -564,7 +566,8 @@ async def test_battery_health_turned_off_once(hass, mock_bluetooth_adapters):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     assert reg.async_get(health.entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    assert entry.minor_version == 2
+    assert reg.async_get(eco.entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert entry.minor_version == 3
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

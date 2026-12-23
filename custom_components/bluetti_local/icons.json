@@ -50,10 +50,16 @@
     },
     "switch": {
       "ac_output": {
-        "default": "mdi:power-socket-au"
+        "default": "mdi:power-plug-off",
+        "state": {
+          "on": "mdi:power-socket-au"
+        }
       },
       "dc_output": {
-        "default": "mdi:current-dc"
+        "default": "mdi:power-plug-off-outline",
+        "state": {
+          "on": "mdi:current-dc"
+        }
       },
       "ac_eco": {
         "default": "mdi:leaf"
@@ -62,18 +68,35 @@
         "default": "mdi:leaf"
       },
       "power_lifting": {
-        "default": "mdi:arm-flex"
+        "default": "mdi:arm-flex-outline",
+        "state": {
+          "on": "mdi:arm-flex"
+        }
       },
       "sleep": {
-        "default": "mdi:power-sleep"
+        "default": "mdi:sleep-off",
+        "state": {
+          "on": "mdi:sleep"
+        }
       }
     },
     "select": {
       "charge_speed": {
-        "default": "mdi:speedometer"
+        "default": "mdi:speedometer",
+        "state": {
+          "silent": "mdi:speedometer-slow",
+          "standard": "mdi:speedometer-medium",
+          "turbo": "mdi:speedometer"
+        }
       },
       "working_mode": {
-        "default": "mdi:home-lightning-bolt-outline"
+        "default": "mdi:home-lightning-bolt-outline",
+        "state": {
+          "customised_ups": "mdi:tune-variant",
+          "pv_priority_ups": "mdi:solar-power",
+          "standard_ups": "mdi:transmission-tower",
+          "time_control_ups": "mdi:clock-outline"
+        }
       }
     },
     "number": {

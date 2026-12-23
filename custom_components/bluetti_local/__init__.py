@@ -16,6 +16,8 @@ REPLACED_SENSORS = (
     "_charge_window_upper",
 )
 HIDDEN_BY_DEFAULT = ("_battery_health",)
+# ECO controls stay greyed out until their registers are found, so they start turned off.
+ECO_ENTITIES = ("_ac_eco", "_dc_eco", "_ac_eco_hours", "_ac_eco_watts")
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -47,7 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
             continue
         if (
             ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-            and not ent.unique_id.endswith(HIDDEN_BY_DEFAULT)
+            and not ent.unique_id.endswith(HIDDEN_BY_DEFAULT + ECO_ENTITIES)
         ):
             registry.async_update_entity(ent.entity_id, disabled_by=None)
 
@@ -76,6 +78,15 @@ async def async_migrate_entry(hass: HomeAssistant, entry: BluettiConfigEntry) ->
                     ent.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
                 )
         hass.config_entries.async_update_entry(entry, minor_version=2)
+    if entry.minor_version < 3:
+        # Turn the ECO controls off once, until ECO works. They can be turned back on.
+        registry = er.async_get(hass)
+        for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if ent.unique_id.endswith(ECO_ENTITIES) and ent.disabled_by is None:
+                registry.async_update_entity(
+                    ent.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+                )
+        hass.config_entries.async_update_entry(entry, minor_version=3)
     return True
 
 
