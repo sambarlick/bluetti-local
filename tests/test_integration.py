@@ -157,6 +157,10 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert hass.states.get(empty).state == "unknown"
     assert float(hass.states.get(full).state) == pytest.approx(220 / 60, abs=0.1)
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_time_remaining") is None
+    state = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_battery_state")
+    assert hass.states.get(state).state == "charging"  # register 6009 = 1
+    level = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_battery_level"))
+    assert level.attributes["icon"] == "mdi:battery-charging-20"
     assert diag["full_scan_done"] is True
     assert diag["mapped"]["battery_power"]["value"] == -696
     assert diag["unknown_registers"]["1301"] == 1868

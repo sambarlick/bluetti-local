@@ -76,6 +76,8 @@ FIELDS: tuple[Field, ...] = (
     Field("wifi", 11018, confirmed=True),
     Field("charge_window_upper", 2023),
     Field("battery_health", 6006),
+    # 0 idle, 1 charging, 2 discharging: matched the battery power in 18 of 19 readouts.
+    Field("battery_state", 6009, confirmed=True),
 )
 
 # Registers that repeat a mapped value or are known identifiers

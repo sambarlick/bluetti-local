@@ -21,6 +21,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.icon import icon_for_battery_level
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
@@ -91,7 +92,27 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    "battery_state": BluettiSensorDescription(
+        key="battery_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=["idle", "charging", "discharging"],
+    ),
 }
+
+BATTERY_STATES = {0: "idle", 1: "charging", 2: "discharging"}
+
+
+def _charging(data: dict) -> bool | None:
+    """True charging, False discharging, None idle or unknown."""
+    state = data.get("battery_state")
+    if state in (1, 2):
+        return state == 1
+    if state == 0:
+        return None
+    power = data.get("battery_power")
+    if not power:
+        return None
+    return power < 0
 
 
 def _duration(key: str) -> BluettiSensorDescription:
@@ -138,16 +159,27 @@ class BluettiSensor(BluettiEntity, SensorEntity):
         value = data.get(self.entity_description.key)
         key = self.entity_description.key
         if key in ("time_to_empty", "time_to_full"):
-            power = data.get("battery_power")
             remaining = data.get("time_remaining")
-            if power is None or remaining is None or power == 0:
+            charging = _charging(data)
+            if remaining is None or charging is None:
                 return None  # idle: the unit isn't charging or discharging
-            charging = power < 0
             return remaining if charging == (key == "time_to_full") else None
+        if key == "battery_state":
+            return BATTERY_STATES.get(value)
         if key == "ac_input_current" and not data.get("ac_input_voltage"):
             # With no mains voltage the unit still reports a small idle figure.
             return 0.0
         return value
+
+    @property
+    def icon(self) -> str | None:
+        if self.entity_description.key != "battery_level":
+            return None  # icons.json
+        data = self.coordinator.data or {}
+        level = data.get("battery_level")
+        if level is None:
+            return None
+        return icon_for_battery_level(int(level), bool(_charging(data)))
 
     @property
     def available(self) -> bool:

@@ -71,6 +71,14 @@
       },
       "time_to_full": {
         "name": "Time to full"
+      },
+      "battery_state": {
+        "name": "Battery state",
+        "state": {
+          "idle": "Idle",
+          "charging": "Charging",
+          "discharging": "Discharging"
+        }
       }
     },
     "select": {

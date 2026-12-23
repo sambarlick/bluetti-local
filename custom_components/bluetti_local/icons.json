@@ -1,0 +1,99 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "wifi": {
+        "default": "mdi:wifi-off",
+        "state": {
+          "on": "mdi:wifi"
+        }
+      },
+      "bluetooth_link": {
+        "default": "mdi:bluetooth-off",
+        "state": {
+          "on": "mdi:bluetooth-connect"
+        }
+      }
+    },
+    "sensor": {
+      "time_to_empty": {
+        "default": "mdi:battery-arrow-down"
+      },
+      "time_to_full": {
+        "default": "mdi:battery-arrow-up"
+      },
+      "battery_state": {
+        "default": "mdi:battery",
+        "state": {
+          "charging": "mdi:battery-charging",
+          "discharging": "mdi:battery-minus",
+          "idle": "mdi:battery-outline"
+        }
+      },
+      "battery_health": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "grid_frequency": {
+        "default": "mdi:sine-wave"
+      },
+      "ac_input_power": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "dc_input_power": {
+        "default": "mdi:solar-power"
+      },
+      "ac_output_power": {
+        "default": "mdi:power-socket-au"
+      },
+      "dc_output_power": {
+        "default": "mdi:current-dc"
+      },
+      "charge_window_lower": {
+        "default": "mdi:battery-low"
+      },
+      "charge_window_upper": {
+        "default": "mdi:battery-high"
+      }
+    },
+    "switch": {
+      "ac_output": {
+        "default": "mdi:power-socket-au"
+      },
+      "dc_output": {
+        "default": "mdi:current-dc"
+      },
+      "ac_eco": {
+        "default": "mdi:leaf"
+      },
+      "dc_eco": {
+        "default": "mdi:leaf"
+      },
+      "power_lifting": {
+        "default": "mdi:arm-flex"
+      },
+      "child_lock": {
+        "default": "mdi:lock-open-variant",
+        "state": {
+          "on": "mdi:lock"
+        }
+      }
+    },
+    "select": {
+      "charge_speed": {
+        "default": "mdi:speedometer"
+      }
+    },
+    "number": {
+      "ac_eco_hours": {
+        "default": "mdi:timer-outline"
+      },
+      "ac_eco_watts": {
+        "default": "mdi:flash-outline"
+      }
+    },
+    "button": {
+      "find_registers": {
+        "default": "mdi:magnify"
+      }
+    }
+  }
+}
