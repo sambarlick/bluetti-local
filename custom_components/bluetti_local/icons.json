@@ -46,12 +46,6 @@
       },
       "dc_output_power": {
         "default": "mdi:current-dc"
-      },
-      "charge_window_lower": {
-        "default": "mdi:battery-low"
-      },
-      "charge_window_upper": {
-        "default": "mdi:battery-high"
       }
     },
     "switch": {
@@ -91,6 +85,9 @@
       },
       "charge_window_upper": {
         "default": "mdi:battery-high"
+      },
+      "charge_window_lower": {
+        "default": "mdi:battery-low"
       }
     },
     "button": {

@@ -20,7 +20,13 @@ class BluettiNumberDescription(NumberEntityDescription):
 
 
 NUMBERS = (
-    # The battery stops charging from mains at this level. Kept to 60-100%.
+    # Lower and upper ends of the battery's charge window. The ranges (10-40% and
+    # 60-100%) keep the two apart, so they can never cross.
+    BluettiNumberDescription(
+        key="charge_window_lower", address=2022, native_min_value=10, native_max_value=40,
+        native_step=1, native_unit_of_measurement=PERCENTAGE,
+        mode=NumberMode.BOX, entity_category=EntityCategory.CONFIG,
+    ),
     BluettiNumberDescription(
         key="charge_window_upper", address=2023, native_min_value=60, native_max_value=100,
         native_step=1, native_unit_of_measurement=PERCENTAGE,

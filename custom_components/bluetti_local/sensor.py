@@ -85,8 +85,6 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
     ),
     "ac_input_voltage": _volt("ac_input_voltage"),
     "ac_output_voltage": _volt("ac_output_voltage"),
-    "charge_window_lower": _percent("charge_window_lower", entity_category=EntityCategory.DIAGNOSTIC),
-    "charge_window_upper": _percent("charge_window_upper", entity_category=EntityCategory.DIAGNOSTIC),
     "battery_health": _percent(
         "battery_health",
         state_class=SensorStateClass.MEASUREMENT,

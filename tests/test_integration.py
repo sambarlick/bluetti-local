@@ -251,7 +251,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0), (2072, 1), (2072, 0), (11018, 1), (11018, 0)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 50), (2022, 5), (2023, 59), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0), (2072, 1), (2072, 0), (11018, 1), (11018, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 
@@ -597,5 +597,16 @@ async def test_charge_upper_limit_number(hass, mock_bluetooth_adapters):
             "number", "set_value", {"entity_id": upper, "value": 50}, blocking=True
         )
     assert client.writes[-1] == (2023, 90)
-    sensor = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charge_window_upper")
-    assert float(hass.states.get(sensor).state) == 90  # kept for debugging
+    assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charge_window_upper") is None
+    assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charge_window_lower") is None
+    lower = reg.async_get_entity_id("number", DOMAIN, f"{ADDRESS}_charge_window_lower")
+    assert float(hass.states.get(lower).state) == 20
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": lower, "value": 15}, blocking=True
+    )
+    assert client.writes[-1] == (2022, 15) and float(hass.states.get(lower).state) == 15
+    with pytest.raises(Exception):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": lower, "value": 60}, blocking=True
+        )
+    assert client.writes[-1] == (2022, 15)

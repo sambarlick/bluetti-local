@@ -20,10 +20,10 @@
   "entity": {
     "binary_sensor": {
       "bluetooth_link": {
-        "name": "Bluetooth link"
+        "name": "Connection Bluetooth"
       },
       "wifi": {
-        "name": "Wi-Fi"
+        "name": "Connection Wi-Fi"
       }
     },
     "sensor": {
@@ -31,59 +31,53 @@
         "name": "Battery"
       },
       "dc_output_power": {
-        "name": "DC output power"
+        "name": "DC Output Power"
       },
       "ac_output_power": {
-        "name": "AC output power"
+        "name": "AC Output Power"
       },
       "dc_input_power": {
-        "name": "DC input power"
+        "name": "DC Input Power"
       },
       "ac_input_power": {
-        "name": "AC input power"
+        "name": "AC Input Power"
       },
       "grid_frequency": {
-        "name": "Grid frequency"
+        "name": "Grid Frequency"
       },
       "ac_input_voltage": {
-        "name": "AC input voltage"
+        "name": "AC Input Voltage"
       },
       "ac_output_voltage": {
-        "name": "AC output voltage"
-      },
-      "charge_window_lower": {
-        "name": "Charge window lower limit"
+        "name": "AC Output Voltage"
       },
       "battery_health": {
-        "name": "Battery health"
+        "name": "Battery Health"
       },
       "battery_power": {
-        "name": "Battery power"
+        "name": "Battery Power"
       },
       "ac_input_current": {
-        "name": "AC input current"
+        "name": "AC Input Current"
       },
       "time_to_empty": {
-        "name": "Time to empty"
+        "name": "Time To Empty"
       },
       "time_to_full": {
-        "name": "Time to full"
+        "name": "Time To Full"
       },
       "battery_state": {
-        "name": "Battery state",
+        "name": "Battery State",
         "state": {
           "idle": "Idle",
           "charging": "Charging",
           "discharging": "Discharging"
         }
-      },
-      "charge_window_upper": {
-        "name": "Charge window upper limit"
       }
     },
     "select": {
       "charge_speed": {
-        "name": "Charge speed",
+        "name": "Charge Speed",
         "state": {
           "standard": "Standard",
           "silent": "Silent",
@@ -91,7 +85,7 @@
         }
       },
       "working_mode": {
-        "name": "Working mode",
+        "name": "Working Mode",
         "state": {
           "customised_ups": "Customised UPS",
           "pv_priority_ups": "PV Priority UPS",
@@ -102,10 +96,10 @@
     },
     "switch": {
       "ac_output": {
-        "name": "AC output"
+        "name": "AC Output"
       },
       "dc_output": {
-        "name": "DC output"
+        "name": "DC Output"
       },
       "ac_eco": {
         "name": "AC ECO"
@@ -114,7 +108,7 @@
         "name": "DC ECO"
       },
       "power_lifting": {
-        "name": "Power lifting"
+        "name": "Power Lifting"
       },
       "sleep": {
         "name": "Sleep"
@@ -122,23 +116,26 @@
     },
     "number": {
       "ac_eco_hours": {
-        "name": "AC ECO switch-off time"
+        "name": "AC ECO Switch-Off Time"
       },
       "ac_eco_watts": {
-        "name": "AC ECO switch-off below"
+        "name": "AC ECO Switch-Off Below"
       },
       "charge_window_upper": {
-        "name": "Charge upper limit"
+        "name": "Charge Upper Limit"
+      },
+      "charge_window_lower": {
+        "name": "Charge Lower Limit"
       }
     },
     "button": {
       "find_registers": {
-        "name": "Find registers"
+        "name": "Find Registers"
       }
     },
     "lock": {
       "child_lock": {
-        "name": "Child lock"
+        "name": "Child Lock"
       }
     }
   }
