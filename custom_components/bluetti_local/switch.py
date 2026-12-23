@@ -18,6 +18,8 @@ from .protocol import WRITABLE
 @dataclass(frozen=True, kw_only=True)
 class BluettiSwitchDescription(SwitchEntityDescription):
     address: int
+    on_value: int = 1
+    off_value: int = 0
 
 
 SWITCHES = (
@@ -26,6 +28,10 @@ SWITCHES = (
     BluettiSwitchDescription(key="ac_eco", address=2017, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(key="dc_eco", address=2014, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(key="power_lifting", address=2021, entity_category=EntityCategory.CONFIG),
+    BluettiSwitchDescription(
+        key="child_lock", address=2072, on_value=16, off_value=32,
+        entity_category=EntityCategory.CONFIG,
+    ),
 )
 
 
@@ -47,7 +53,9 @@ class BluettiSwitch(BluettiEntity, SwitchEntity):
     @property
     def is_on(self) -> bool | None:
         value = self._value(self.entity_description.key)
-        return None if value is None else bool(value)
+        if value not in (self.entity_description.on_value, self.entity_description.off_value):
+            return None  # not read yet, or a value we don't understand
+        return value == self.entity_description.on_value
 
     @property
     def available(self) -> bool:
@@ -58,10 +66,10 @@ class BluettiSwitch(BluettiEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._write(
-            self.entity_description.address, 1, self.name or self.entity_description.key, self.entity_description.key
+            self.entity_description.address, self.entity_description.on_value, self.name or self.entity_description.key, self.entity_description.key
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._write(
-            self.entity_description.address, 0, self.name or self.entity_description.key, self.entity_description.key
+            self.entity_description.address, self.entity_description.off_value, self.name or self.entity_description.key, self.entity_description.key
         )

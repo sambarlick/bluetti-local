@@ -61,6 +61,7 @@ WRITABLE: dict[int, frozenset[int]] = {
     2012: frozenset({0, 1}),  # DC output
     2020: frozenset({0, 1, 2}),  # charge speed: Standard, Silent, Turbo
     2021: frozenset({0, 1}),  # power lifting
+    2072: frozenset({16, 32}),  # child lock: 16 on, 32 off
 }
 
 

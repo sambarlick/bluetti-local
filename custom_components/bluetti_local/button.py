@@ -37,3 +37,4 @@ class FindRegistersButton(BluettiEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self.coordinator.start_sweep()
+        self.async_write_ha_state()  # show "running" straight away

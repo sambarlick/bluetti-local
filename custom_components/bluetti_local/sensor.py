@@ -63,13 +63,6 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
     ),
-    "time_remaining": BluettiSensorDescription(
-        key="time_remaining",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.MINUTES,
-        suggested_unit_of_measurement=UnitOfTime.HOURS,
-        suggested_display_precision=1,
-    ),
     "battery_power": _power("battery_power"),
     "ac_input_current": BluettiSensorDescription(
         key="ac_input_current",
@@ -101,6 +94,21 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
 }
 
 
+def _duration(key: str) -> BluettiSensorDescription:
+    return BluettiSensorDescription(
+        key=key,
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+    )
+
+
+# The unit reports one remaining-time figure (register 104): time to full while
+# charging, time to empty while discharging. Shown as two sensors.
+SPLIT_TIME = (_duration("time_to_empty"), _duration("time_to_full"))
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: BluettiConfigEntry,
@@ -108,9 +116,14 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        BluettiSensor(coordinator, DESCRIPTIONS[f.key], f.confirmed)
-        for f in FIELDS
-        if f.key in DESCRIPTIONS
+        [
+            *(
+                BluettiSensor(coordinator, DESCRIPTIONS[f.key], f.confirmed)
+                for f in FIELDS
+                if f.key in DESCRIPTIONS
+            ),
+            *(BluettiSensor(coordinator, d, True) for d in SPLIT_TIME),
+        ]
     )
 
 
@@ -123,11 +136,22 @@ class BluettiSensor(BluettiEntity, SensorEntity):
     def native_value(self):
         data = self.coordinator.data or {}
         value = data.get(self.entity_description.key)
-        if self.entity_description.key == "ac_input_current" and not data.get("ac_input_voltage"):
+        key = self.entity_description.key
+        if key in ("time_to_empty", "time_to_full"):
+            power = data.get("battery_power")
+            remaining = data.get("time_remaining")
+            if power is None or remaining is None or power == 0:
+                return None  # idle: the unit isn't charging or discharging
+            charging = power < 0
+            return remaining if charging == (key == "time_to_full") else None
+        if key == "ac_input_current" and not data.get("ac_input_voltage"):
             # With no mains voltage the unit still reports a small idle figure.
             return 0.0
         return value
 
     @property
     def available(self) -> bool:
-        return super().available and self.entity_description.key in (self.coordinator.data or {})
+        key = self.entity_description.key
+        if key in ("time_to_empty", "time_to_full"):
+            key = "time_remaining"
+        return super().available and key in (self.coordinator.data or {})

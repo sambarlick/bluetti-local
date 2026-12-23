@@ -16,6 +16,7 @@ POLL_BLOCKS: tuple[tuple[int, int], ...] = (
     (1300, 20),
     (1510, 2),
     (2010, 14),
+    (2072, 1),  # child lock
     (6000, 10),
 )
 
@@ -70,6 +71,7 @@ FIELDS: tuple[Field, ...] = (
     Field("charging_mode", 2020, confirmed=True),
     Field("power_lifting", 2021, confirmed=True),
     Field("charge_window_lower", 2022),
+    Field("child_lock", 2072, confirmed=True),
     Field("charge_window_upper", 2023),
     Field("battery_health", 6006),
 )

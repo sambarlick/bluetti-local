@@ -190,14 +190,18 @@ class EliteDevice:
 
     async def run_sweep(self, end: int = SWEEP_END) -> None:
         """One-off sweep for diagnostics: try the first block of every hundred,
-        and read the rest of any hundred that answers. Reads only."""
-        found: dict[int, list[int]] = {}
-        self.sweep_status = f"running since {_now()}"
+        and read the rest of any hundred that answers. Reads only.
+
+        Results are kept as they are found, and the status shows how far it got.
+        """
+        self.sweep = found = {}
+        started = _now()
         for base in range(0, end, 100):
+            self.sweep_status = f"running since {started}, at register {base} of {end}"
             for addr in range(base, base + 100, SCAN_BLOCK):
                 res = await self._scan_read(addr, SCAN_BLOCK)
                 if res is None:
-                    self.sweep, self.sweep_status = found, f"stopped at {addr}: link lost"
+                    self.sweep_status = f"stopped at register {addr}: link lost"
                     return
                 if isinstance(res, list):
                     found[addr] = res
@@ -207,13 +211,13 @@ class EliteDevice:
                 for one in range(addr, addr + SCAN_BLOCK):
                     single = await self._scan_read(one, 1)
                     if single is None:
-                        self.sweep, self.sweep_status = found, f"stopped at {one}: link lost"
+                        self.sweep_status = f"stopped at register {one}: link lost"
                         return
                     if isinstance(single, list):
                         found[one] = single
                 if addr == base and not any(base <= a < base + SCAN_BLOCK for a in found):
                     break  # nothing at all at the start of this hundred
-        self.sweep, self.sweep_status = found, f"finished {_now()}"
+        self.sweep_status = f"finished {_now()}"
 
     async def _scan_read(self, addr: int, count: int) -> list[int] | str | None:
         """One read for the full scan. None means the link is gone."""

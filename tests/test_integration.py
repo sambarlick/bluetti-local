@@ -28,6 +28,7 @@ REGS = {
     1300: [499, 1868, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1871, 2347, 79, 0, 0, 0, 0],
     1510: [64850, 2344],
     2010: [0, 1, 0, 0, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
+    2070: [0, 0, 32, 4, 20, 0, 2, 0, 0, 0],
     6000: [0, 0, 0, 993, 658, 25, 100, 67, 34, 1],
 }
 
@@ -148,7 +149,13 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     await hass.async_block_till_done(wait_background_tasks=True)  # first full scan
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["poll_blocks"]["100"][2] == 25
-    assert diag["last_poll"] and diag["last_full_scan"] and diag["full_scan_fresh"] is True
+    assert diag["last_poll"] and diag["last_full_scan"] and "full_scan_refreshing" in diag
+    # Remaining time is split by direction: battery power -696 W means charging
+    empty = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_time_to_empty")
+    full = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_time_to_full")
+    assert hass.states.get(empty).state == "unknown"
+    assert float(hass.states.get(full).state) == pytest.approx(220 / 60, abs=0.1)
+    assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_time_remaining") is None
     assert diag["full_scan_done"] is True
     assert diag["mapped"]["battery_power"]["value"] == -696
     assert diag["unknown_registers"]["1301"] == 1868
@@ -174,6 +181,13 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert hass.states.get(dc).state == "off"
     await hass.services.async_call("switch", "turn_on", {"entity_id": dc}, blocking=True)
     assert client.writes[-1] == (2012, 1) and hass.states.get(dc).state == "on"
+
+    lock = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_child_lock")
+    assert hass.states.get(lock).state == "off"  # 32 = off
+    await hass.services.async_call("switch", "turn_on", {"entity_id": lock}, blocking=True)
+    assert client.writes[-1] == (2072, 16) and hass.states.get(lock).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": lock}, blocking=True)
+    assert client.writes[-1] == (2072, 32) and hass.states.get(lock).state == "off"
 
     lift = reg.async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_power_lifting")
     await hass.services.async_call("switch", "turn_on", {"entity_id": lift}, blocking=True)
@@ -217,7 +231,7 @@ async def test_no_adapter_can_connect():
 
 def test_only_allowed_writes_are_built():
     assert protocol.write_command(2020, 2)[:6] == bytes([1, 6, 0x07, 0xE4, 0, 2])
-    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0)):
+    for address, value in ((2020, 3), (2011, 2), (2022, 20), (2019, 25), (2017, 1), (2014, 1), (2012, 2), (2013, 0), (2072, 1), (2072, 0)):
         with pytest.raises(protocol.ProtocolError):
             protocol.write_command(address, value)
 
@@ -496,3 +510,19 @@ async def test_ac_current_zero_without_mains(hass, mock_bluetooth_adapters):
     assert float(hass.states.get(cur).state) == 0.0
     btn = reg.async_get_entity_id("button", DOMAIN, f"{ADDRESS}_find_registers")
     assert hass.states.get(btn).attributes["sweep"] == "not run"
+
+
+async def test_sweep_results_survive_a_reload(hass, mock_bluetooth_adapters, monkeypatch):
+    monkeypatch.setattr(dev_mod, "SWEEP_END", 300)
+    entry = await _setup(hass, AsyncMock(return_value=FakeClient()))
+    coordinator = entry.runtime_data
+    coordinator.start_sweep()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.device.sweep_status.startswith("finished")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    device = entry.runtime_data.device
+    assert device.sweep_status.startswith("finished") and 100 in device.sweep
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert "100" in diag["register_sweep_blocks"]
+    assert await hass.config_entries.async_unload(entry.entry_id)

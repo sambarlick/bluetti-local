@@ -8,6 +8,8 @@ from homeassistant.helpers import entity_registry as er
 
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
+REPLACED_SENSORS = ("_charging_mode", "_time_remaining")
+
 PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
@@ -23,8 +25,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
     # left disabled; ones the user turned off stay off.
     registry = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if ent.domain == "sensor" and ent.unique_id.endswith("_charging_mode"):
-            # Replaced by the Charge speed select, which shows the same value.
+        if ent.domain == "sensor" and ent.unique_id.endswith(REPLACED_SENSORS):
+            # Charging mode: the Charge speed select shows the same value.
+            # Time remaining: split into Time to empty and Time to full.
             registry.async_remove(ent.entity_id)
             continue
         if ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
@@ -33,6 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
     coordinator = BluettiCoordinator(hass, entry)
     # Don't block setup on the first read: the unit may be refusing connections.
     entry.runtime_data = coordinator
+    await coordinator.async_load_sweep()
     coordinator.start_scans()
     entry.async_create_background_task(
         hass, coordinator.async_refresh(), "bluetti_local first refresh"

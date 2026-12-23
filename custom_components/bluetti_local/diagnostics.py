@@ -15,7 +15,9 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
     device = coordinator.device
-    fresh = await coordinator.async_fresh_scan()
+    # Don't hold up the download: show the latest readout, and start a new one
+    # in the background for the next download.
+    refreshing = coordinator.start_scan()
     blocks = {**device.scan, **device.raw}  # unknown list: newest values win
     return {
         "connected": device.connected,
@@ -39,7 +41,7 @@ async def async_get_config_entry_diagnostics(
         "last_poll": device.last_poll,
         "poll_blocks": {str(k): v for k, v in sorted(device.raw.items())},
         "last_full_scan": device.last_scan,
-        "full_scan_fresh": fresh,
+        "full_scan_refreshing": refreshing,
         "full_scan_done": bool(device.scan),
         "refused_blocks": device.scan_refused,
         "full_scan_blocks": {str(k): v for k, v in sorted(device.scan.items())},

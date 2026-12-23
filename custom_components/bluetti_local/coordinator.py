@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import timedelta
 
@@ -11,6 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN, SCAN_MINUTES, UPDATE_SECONDS
@@ -41,6 +41,7 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
 
         self._scan_task = None
         self._sweep_task = None
+        self._sweep_store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.sweep")
         self._unsub_scan = None
 
     def start_scans(self) -> None:
@@ -51,13 +52,7 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
 
     @callback
     def _scan_soon(self, _now=None) -> None:
-        if self._scan_task and not self._scan_task.done():
-            return
-        if not self.device.connected or self.config_entry is None:
-            return
-        self._scan_task = self.config_entry.async_create_background_task(
-            self.hass, self.device.full_scan(), "bluetti_local register scan"
-        )
+        self.start_scan()
 
     @callback
     def start_sweep(self) -> None:
@@ -65,25 +60,41 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         if self._sweep_task and not self._sweep_task.done():
             return
         self._sweep_task = self.config_entry.async_create_background_task(
-            self.hass, self.device.run_sweep(), "bluetti_local register sweep"
+            self.hass, self._sweep_and_save(), "bluetti_local register sweep"
         )
 
-    async def async_fresh_scan(self, timeout: float = 240) -> bool:
-        """Read every register now (for a diagnostics download). True if it finished."""
-        before = self.device.scan_count
-        if self._scan_task and not self._scan_task.done():
-            task = self._scan_task
-        elif self.device.connected:
-            task = self._scan_task = self.config_entry.async_create_background_task(
-                self.hass, self.device.full_scan(), "bluetti_local register scan"
-            )
-        else:
-            return False
+    async def _sweep_and_save(self) -> None:
         try:
-            await asyncio.wait_for(asyncio.shield(task), timeout)
-        except TimeoutError:
+            await self.device.run_sweep()
+        finally:
+            await self._sweep_store.async_save(
+                {
+                    "status": self.device.sweep_status,
+                    "blocks": {str(k): v for k, v in self.device.sweep.items()},
+                }
+            )
+
+    async def async_load_sweep(self) -> None:
+        """Bring back the last sweep's results, kept across reloads and restarts."""
+        saved = await self._sweep_store.async_load()
+        if saved:
+            self.device.sweep = {int(k): v for k, v in saved.get("blocks", {}).items()}
+            status = saved.get("status", "not run")
+            if status.startswith("running"):
+                status = "interrupted (partial results kept)"
+            self.device.sweep_status = status
+
+    @callback
+    def start_scan(self) -> bool:
+        """Start a full readout in the background. True if one is running."""
+        if self._scan_task and not self._scan_task.done():
+            return True
+        if not self.device.connected or self.config_entry is None:
             return False
-        return self.device.scan_count != before
+        self._scan_task = self.config_entry.async_create_background_task(
+            self.hass, self.device.full_scan(), "bluetti_local register scan"
+        )
+        return True
 
     async def _async_update_data(self) -> dict[str, float | int]:
         try:
