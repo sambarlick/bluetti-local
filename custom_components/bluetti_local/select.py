@@ -41,3 +41,4 @@ class ChargeSpeedSelect(BluettiEntity, SelectEntity):
         if option == self.current_option or option not in _VALUES:
             return
         await self._write(CHARGE_SPEED_ADDRESS, _VALUES[option], "charge speed", "charging_mode")
+

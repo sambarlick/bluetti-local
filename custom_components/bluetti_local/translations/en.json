@@ -79,6 +79,9 @@
           "charging": "Charging",
           "discharging": "Discharging"
         }
+      },
+      "working_mode": {
+        "name": "Working mode"
       }
     },
     "select": {

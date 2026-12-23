@@ -9,6 +9,7 @@ from homeassistant.helpers import entity_registry as er
 from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
 REPLACED_SENSORS = ("_charging_mode", "_time_remaining")
+HIDDEN_BY_DEFAULT = ("_battery_health",)
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -34,7 +35,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
             # The unit ignores Wi-Fi writes; it's a read-only sensor now.
             registry.async_remove(ent.entity_id)
             continue
-        if ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+        if (
+            ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            and not ent.unique_id.endswith(HIDDEN_BY_DEFAULT)
+        ):
             registry.async_update_entity(ent.entity_id, disabled_by=None)
 
     coordinator = BluettiCoordinator(hass, entry)
@@ -46,6 +50,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
         hass, coordinator.async_refresh(), "bluetti_local first refresh"
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> bool:
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        # Battery health reads 100 every time and its meaning isn't known yet:
+        # turn it off once. It can be turned back on, and stays as the user sets it.
+        registry = er.async_get(hass)
+        for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if ent.unique_id.endswith(HIDDEN_BY_DEFAULT) and ent.disabled_by is None:
+                registry.async_update_entity(
+                    ent.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+                )
+        hass.config_entries.async_update_entry(entry, minor_version=2)
     return True
 
 

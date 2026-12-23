@@ -27,6 +27,7 @@ REGS = {
     140: [0, 0, 1197, 0, 0, 0, 1873, 0, 64840, 65535],
     1300: [499, 1868, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1871, 2347, 79, 0, 0, 0, 0],
     1510: [64850, 2344],
+    2000: [0, 6668, 5904, 6189, 10, 1, 0, 0, 0, 0],
     2010: [0, 1, 0, 0, 0, 4, 5, 0, 4, 10, 1, 0, 20, 80],
     2070: [0, 0, 32, 4, 20, 0, 2, 0, 0, 0],
     11010: [0, 0, 0, 0, 0, 0, 0, 0, 69, 0],
@@ -167,6 +168,8 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert client.writes == []  # nothing is written on setup or polling
     speed = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_charge_speed")
     assert hass.states.get(speed).state == "silent"
+    mode = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_working_mode"))
+    assert mode.state == "1" and mode.attributes["mode"] == "Customised UPS"
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charging_mode") is None  # the select shows it
     await hass.services.async_call(
         "select", "select_option", {"entity_id": speed, "option": "turbo"}, blocking=True
@@ -535,3 +538,24 @@ async def test_sweep_results_survive_a_reload(hass, mock_bluetooth_adapters, mon
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert "100" in diag["register_sweep_blocks"]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_battery_health_turned_off_once(hass, mock_bluetooth_adapters):
+    reg = er.async_get(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS}, title=NAME,
+        version=1, minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    health = reg.async_get_or_create("sensor", DOMAIN, f"{ADDRESS}_battery_health", config_entry=entry)
+    client = FakeClient()
+    with patch.object(dev_mod, "establish_connection", AsyncMock(return_value=client)), patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert reg.async_get(health.entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert entry.minor_version == 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
+

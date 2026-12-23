@@ -15,6 +15,7 @@ POLL_BLOCKS: tuple[tuple[int, int], ...] = (
     (140, 10),
     (1300, 20),
     (1510, 2),
+    (2005, 1),  # working mode
     (2010, 14),
     (2072, 1),  # child lock
     (11018, 1),  # Wi-Fi status
@@ -69,6 +70,7 @@ FIELDS: tuple[Field, ...] = (
     Field("ac_eco", 2017),
     Field("ac_eco_hours", 2018),
     Field("ac_eco_watts", 2019),
+    Field("working_mode", 2005, confirmed=True),
     Field("charging_mode", 2020, confirmed=True),
     Field("power_lifting", 2021, confirmed=True),
     Field("charge_window_lower", 2022),
@@ -89,6 +91,10 @@ KNOWN_OTHER: frozenset[int] = frozenset(
 # Charge speed values, as the unit's screen shows them (P03)
 CHARGE_SPEEDS: dict[int, str] = {0: "standard", 1: "silent", 2: "turbo"}
 CHARGE_SPEED_ADDRESS = 2020
+
+# Working mode (register 2005), as the official integration names it. Read-only
+# until every mode is mapped: Standard and Time Control UPS both read 4.
+WORKING_MODES: dict[int, str] = {1: "Customised UPS", 4: "Standard or Time Control UPS"}
 
 
 def mapped_addresses() -> set[int]:

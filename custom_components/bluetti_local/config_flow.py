@@ -22,6 +22,7 @@ def _is_elite(info: BluetoothServiceInfoBleak) -> bool:
 
 class BluettiLocalConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._discovered: dict[str, str] = {}

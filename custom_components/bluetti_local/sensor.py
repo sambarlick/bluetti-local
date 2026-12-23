@@ -25,7 +25,7 @@ from homeassistant.helpers.icon import icon_for_battery_level
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
-from .registers import FIELDS
+from .registers import FIELDS, WORKING_MODES
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,6 +90,12 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
     "battery_health": _percent(
         "battery_health",
         state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        # Reads 100 every time and its meaning isn't known yet.
+        entity_registry_enabled_default=False,
+    ),
+    "working_mode": BluettiSensorDescription(
+        key="working_mode",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     "battery_state": BluettiSensorDescription(
@@ -170,6 +176,13 @@ class BluettiSensor(BluettiEntity, SensorEntity):
             # With no mains voltage the unit still reports a small idle figure.
             return 0.0
         return value
+
+    @property
+    def extra_state_attributes(self):
+        if self.entity_description.key != "working_mode":
+            return None
+        raw = (self.coordinator.data or {}).get("working_mode")
+        return {"mode": WORKING_MODES.get(raw, "not mapped yet")}
 
     @property
     def icon(self) -> str | None:

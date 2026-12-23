@@ -52,6 +52,9 @@
       },
       "charge_window_upper": {
         "default": "mdi:battery-high"
+      },
+      "working_mode": {
+        "default": "mdi:home-lightning-bolt-outline"
       }
     },
     "switch": {
