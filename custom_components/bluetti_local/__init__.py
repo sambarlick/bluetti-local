@@ -10,6 +10,7 @@ from .coordinator import BluettiConfigEntry, BluettiCoordinator
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
@@ -22,6 +23,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: BluettiConfigEntry) -> b
     # left disabled; ones the user turned off stay off.
     registry = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if ent.domain == "sensor" and ent.unique_id.endswith("_charging_mode"):
+            # Replaced by the Charge speed select, which shows the same value.
+            registry.async_remove(ent.entity_id)
+            continue
         if ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
             registry.async_update_entity(ent.entity_id, disabled_by=None)
 

@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import BluettiConfigEntry
 from .entity import BluettiEntity
-from .registers import CHARGE_SPEEDS, FIELDS
+from .registers import FIELDS
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,11 +91,6 @@ DESCRIPTIONS: dict[str, BluettiSensorDescription] = {
     ),
     "ac_input_voltage": _volt("ac_input_voltage"),
     "ac_output_voltage": _volt("ac_output_voltage"),
-    "charging_mode": BluettiSensorDescription(
-        key="charging_mode",
-        device_class=SensorDeviceClass.ENUM,
-        options=list(CHARGE_SPEEDS.values()),
-    ),
     "charge_window_lower": _percent("charge_window_lower", entity_category=EntityCategory.DIAGNOSTIC),
     "charge_window_upper": _percent("charge_window_upper", entity_category=EntityCategory.DIAGNOSTIC),
     "battery_health": _percent(
@@ -128,8 +123,9 @@ class BluettiSensor(BluettiEntity, SensorEntity):
     def native_value(self):
         data = self.coordinator.data or {}
         value = data.get(self.entity_description.key)
-        if self.entity_description.key == "charging_mode":
-            return CHARGE_SPEEDS.get(value)
+        if self.entity_description.key == "ac_input_current" and not data.get("ac_input_voltage"):
+            # With no mains voltage the unit still reports a small idle figure.
+            return 0.0
         return value
 
     @property

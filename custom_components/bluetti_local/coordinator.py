@@ -40,6 +40,7 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         )
 
         self._scan_task = None
+        self._sweep_task = None
         self._unsub_scan = None
 
     def start_scans(self) -> None:
@@ -56,6 +57,15 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             return
         self._scan_task = self.config_entry.async_create_background_task(
             self.hass, self.device.full_scan(), "bluetti_local register scan"
+        )
+
+    @callback
+    def start_sweep(self) -> None:
+        """Start the one-off register sweep, unless one is already running."""
+        if self._sweep_task and not self._sweep_task.done():
+            return
+        self._sweep_task = self.config_entry.async_create_background_task(
+            self.hass, self.device.run_sweep(), "bluetti_local register sweep"
         )
 
     async def async_fresh_scan(self, timeout: float = 240) -> bool:
@@ -90,7 +100,8 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
     async def async_shutdown(self) -> None:
         if self._unsub_scan:
             self._unsub_scan()
-        if self._scan_task and not self._scan_task.done():
-            self._scan_task.cancel()
+        for task in (self._scan_task, self._sweep_task):
+            if task and not task.done():
+                task.cancel()
         await super().async_shutdown()
         await self.device.disconnect()

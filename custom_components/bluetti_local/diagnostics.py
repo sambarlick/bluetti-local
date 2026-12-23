@@ -43,4 +43,6 @@ async def async_get_config_entry_diagnostics(
         "full_scan_done": bool(device.scan),
         "refused_blocks": device.scan_refused,
         "full_scan_blocks": {str(k): v for k, v in sorted(device.scan.items())},
+        "register_sweep": device.sweep_status,
+        "register_sweep_blocks": {str(k): v for k, v in sorted(device.sweep.items())},
     }

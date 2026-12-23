@@ -155,7 +155,7 @@ async def test_setup_reads_sensors(hass, mock_bluetooth_adapters):
     assert client.writes == []  # nothing is written on setup or polling
     speed = reg.async_get_entity_id("select", DOMAIN, f"{ADDRESS}_charge_speed")
     assert hass.states.get(speed).state == "silent"
-    assert hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charging_mode")).state == "silent"
+    assert reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_charging_mode") is None  # the select shows it
     await hass.services.async_call(
         "select", "select_option", {"entity_id": speed, "option": "turbo"}, blocking=True
     )
@@ -318,6 +318,7 @@ async def test_earlier_disabled_entities_turned_back_on(hass, mock_bluetooth_ada
         "sensor", DOMAIN, f"{ADDRESS}_dc_input_power", config_entry=entry,
         disabled_by=er.RegistryEntryDisabler.INTEGRATION,
     )
+    dup = reg.async_get_or_create("sensor", DOMAIN, f"{ADDRESS}_charging_mode", config_entry=entry)
     mine = reg.async_get_or_create(
         "sensor", DOMAIN, f"{ADDRESS}_battery_health", config_entry=entry,
         disabled_by=er.RegistryEntryDisabler.USER,
@@ -330,6 +331,7 @@ async def test_earlier_disabled_entities_turned_back_on(hass, mock_bluetooth_ada
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     assert reg.async_get(old.entity_id).disabled_by is None
+    assert reg.async_get(dup.entity_id) is None  # duplicate of the Charge speed select
     assert reg.async_get(mine.entity_id).disabled_by is er.RegistryEntryDisabler.USER
 
 
@@ -455,3 +457,42 @@ async def test_scan_reads_refused_blocks_one_by_one(monkeypatch):
     assert device.scan[2100][0] == 100  # range goes on after a refused block
     assert 2120 in device.scan_refused and 2130 not in device.scan_refused  # stops when silent
     assert device.scan[6000]  # later ranges still read
+
+
+async def test_sweep_finds_answering_hundreds(monkeypatch):
+    monkeypatch.setattr(protocol, "READ_TIMEOUT", 0.01)
+
+    class Sparse(FakeClient):
+        """Answers only 100-199 and 4000-4019; silent everywhere else."""
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            data = bytes(data)
+            if data[1] == 0x03:
+                start, count = struct.unpack("!HH", data[2:6])
+                if not (100 <= start < 200 or 4000 <= start < 4020):
+                    return
+                vals = [start + i for i in range(count)]
+                body = bytes([1, 3, 2 * count]) + struct.pack(f"!{count}H", *vals)
+                await self.cb(None, bytearray(body + struct.pack("<H", protocol.crc16_modbus(body))))
+                return
+            await super().write_gatt_char(uuid, data, response)
+
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=Sparse()))
+    await device.poll()
+    await device.run_sweep(end=5000)
+    assert device.sweep_status.startswith("finished")
+    assert device.sweep[4000] == list(range(4000, 4010)) and 4010 in device.sweep
+    assert 4020 not in device.sweep and 190 in device.sweep
+    assert not any(200 <= a < 4000 for a in device.sweep)
+
+
+async def test_ac_current_zero_without_mains(hass, mock_bluetooth_adapters):
+    client = FakeClient()
+    client.regs[1300][14] = 0  # AC input voltage 0
+    client.regs[1300][15] = 5  # idle current reading
+    await _setup(hass, AsyncMock(return_value=client))
+    reg = er.async_get(hass)
+    cur = reg.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_ac_input_current")
+    assert float(hass.states.get(cur).state) == 0.0
+    btn = reg.async_get_entity_id("button", DOMAIN, f"{ADDRESS}_find_registers")
+    assert hass.states.get(btn).attributes["sweep"] == "not run"

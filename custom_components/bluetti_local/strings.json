@@ -48,14 +48,6 @@
       "ac_output_voltage": {
         "name": "AC output voltage"
       },
-      "charging_mode": {
-        "name": "Charging mode",
-        "state": {
-          "standard": "Standard",
-          "silent": "Silent",
-          "turbo": "Turbo"
-        }
-      },
       "charge_window_lower": {
         "name": "Charge window lower limit"
       },
@@ -108,6 +100,11 @@
       },
       "ac_eco_watts": {
         "name": "AC ECO switch-off below"
+      }
+    },
+    "button": {
+      "find_registers": {
+        "name": "Find registers"
       }
     }
   }

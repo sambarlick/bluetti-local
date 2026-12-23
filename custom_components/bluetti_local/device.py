@@ -18,6 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 
 WRITE_CHECKS = 10
 LINK_TIMEOUT = 60.0
+SWEEP_END = 13000
 WRITE_CHECK_DELAY = 1.0
 
 
@@ -49,6 +50,8 @@ class EliteDevice:
         self.last_poll: str | None = None
         self.last_scan: str | None = None
         self.scan_count = 0
+        self.sweep: dict[int, list[int]] = {}
+        self.sweep_status: str = "not run"
 
     def _on_disconnect(self, _client) -> None:
         _LOGGER.debug("%s: Bluetooth link closed", self.name)
@@ -184,6 +187,33 @@ class EliteDevice:
         self.scan, self.scan_refused = blocks, refused
         self.last_scan = _now()
         self.scan_count += 1
+
+    async def run_sweep(self, end: int = SWEEP_END) -> None:
+        """One-off sweep for diagnostics: try the first block of every hundred,
+        and read the rest of any hundred that answers. Reads only."""
+        found: dict[int, list[int]] = {}
+        self.sweep_status = f"running since {_now()}"
+        for base in range(0, end, 100):
+            for addr in range(base, base + 100, SCAN_BLOCK):
+                res = await self._scan_read(addr, SCAN_BLOCK)
+                if res is None:
+                    self.sweep, self.sweep_status = found, f"stopped at {addr}: link lost"
+                    return
+                if isinstance(res, list):
+                    found[addr] = res
+                    continue
+                if not res.startswith("exception"):
+                    break  # silent: move on to the next hundred
+                for one in range(addr, addr + SCAN_BLOCK):
+                    single = await self._scan_read(one, 1)
+                    if single is None:
+                        self.sweep, self.sweep_status = found, f"stopped at {one}: link lost"
+                        return
+                    if isinstance(single, list):
+                        found[one] = single
+                if addr == base and not any(base <= a < base + SCAN_BLOCK for a in found):
+                    break  # nothing at all at the start of this hundred
+        self.sweep, self.sweep_status = found, f"finished {_now()}"
 
     async def _scan_read(self, addr: int, count: int) -> list[int] | str | None:
         """One read for the full scan. None means the link is gone."""
