@@ -20,6 +20,8 @@ class BluettiSwitchDescription(SwitchEntityDescription):
     address: int
     on_value: int = 1
     off_value: int = 0
+    # Read any value other than on_value as off (writing off still sends off_value).
+    other_is_off: bool = False
 
 
 SWITCHES = (
@@ -29,7 +31,8 @@ SWITCHES = (
     BluettiSwitchDescription(key="dc_eco", address=2014, entity_category=EntityCategory.CONFIG, entity_registry_enabled_default=False),
     BluettiSwitchDescription(key="power_lifting", address=2021, entity_category=EntityCategory.CONFIG),
     BluettiSwitchDescription(
-        key="sleep", address=2013, on_value=4, off_value=3,
+        # 4 asleep, 3 awake. The unit also reports 0 while awake.
+        key="sleep", address=2013, on_value=4, off_value=3, other_is_off=True,
         entity_category=EntityCategory.CONFIG,
     ),
 )
@@ -53,6 +56,8 @@ class BluettiSwitch(BluettiEntity, SwitchEntity):
     @property
     def is_on(self) -> bool | None:
         value = self._value(self.entity_description.key)
+        if value is not None and self.entity_description.other_is_off:
+            return value == self.entity_description.on_value
         if value not in (self.entity_description.on_value, self.entity_description.off_value):
             return None  # not read yet, or a value we don't understand
         return value == self.entity_description.on_value

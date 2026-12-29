@@ -154,7 +154,8 @@ class BluettiLocalOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         scanners = {
-            f"{s.name} ({s.source})": s.source
+            # A proxy's name often already ends with its address: show it once.
+            (s.name if s.source in s.name else f"{s.name} ({s.source})"): s.source
             for s in async_current_scanners(self.hass)
             # Only proxies: an adapter built into this machine has no restart button.
             if s.connectable and isinstance(s, BaseHaRemoteScanner)

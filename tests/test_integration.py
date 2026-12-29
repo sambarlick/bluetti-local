@@ -685,15 +685,19 @@ async def test_options_flow_saves_restart_buttons(hass, mock_bluetooth_adapters)
             self.name, self.source, self.connectable = name, source, True
 
     scanner = Proxy("nano-c6", "8C:FD:49:15:A0:4A")
+    named = Proxy("garage-proxy (44:17:93:E9:B8:7E)", "44:17:93:E9:B8:7E")
     local = SimpleNamespace(name="hci0", source="AA:BB:CC:DD:EE:FF", connectable=True)
     entry = await _setup(hass, AsyncMock(return_value=FakeClient()))
     with patch(
         "custom_components.bluetti_local.config_flow.async_current_scanners",
-        return_value=[scanner, local],
+        return_value=[scanner, named, local],
     ):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         assert result["type"] is FlowResultType.FORM
-        assert [str(k) for k in result["data_schema"].schema] == ["nano-c6 (8C:FD:49:15:A0:4A)"]
+        assert [str(k) for k in result["data_schema"].schema] == [
+            "nano-c6 (8C:FD:49:15:A0:4A)",
+            "garage-proxy (44:17:93:E9:B8:7E)",
+        ]
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"nano-c6 (8C:FD:49:15:A0:4A)": "button.nano_c6_restart"}
         )
@@ -773,4 +777,19 @@ async def test_restart_button_found_and_used_without_a_connection(hass, mock_blu
     assert [c.data["entity_id"] for c in presses] == ["button.nano_c6_restart"]
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["restart_buttons_found_automatically"] == {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_sleep_reads_zero_as_awake(hass, mock_bluetooth_adapters):
+    """The unit reports 0 as well as 3 while awake; only 4 means asleep."""
+    client = FakeClient()
+    client.regs[2010][3] = 0
+    entry = await _setup(hass, AsyncMock(return_value=client))
+    sleep = er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{ADDRESS}_sleep")
+    assert hass.states.get(sleep).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": sleep}, blocking=True)
+    assert client.writes[-1] == (2013, 4)
+    assert hass.states.get(sleep).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": sleep}, blocking=True)
+    assert client.writes[-1] == (2013, 3)
     assert await hass.config_entries.async_unload(entry.entry_id)
