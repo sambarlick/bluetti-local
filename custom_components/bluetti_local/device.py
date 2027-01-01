@@ -34,9 +34,11 @@ class EliteDevice:
         name: str,
         ble_device_getter: Callable[[], BLEDevice | None],
         connect: Callable[..., Any] | None = None,
+        heard: Callable[[], bool] | None = None,
     ) -> None:
         self.name = name
         self._get_ble_device = ble_device_getter
+        self._heard = heard
         self._connect = connect
         self._client = None
         self._link: Link | None = None
@@ -65,7 +67,12 @@ class EliteDevice:
             return self._link
         ble_device = self._get_ble_device()
         if ble_device is None:
-            raise ProtocolError("no Bluetooth adapter or proxy can connect to it right now")
+            if self._heard is not None and self._heard():
+                # It still advertises, but as not accepting connections.
+                raise ProtocolError(
+                    "the unit says it's busy: another connection may be holding it"
+                )
+            raise ProtocolError("no Bluetooth adapter or proxy can hear it right now")
         client = await (self._connect or establish_connection)(
             BleakClientWithServiceCache,
             ble_device,

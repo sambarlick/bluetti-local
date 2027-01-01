@@ -793,3 +793,66 @@ async def test_sleep_reads_zero_as_awake(hass, mock_bluetooth_adapters):
     await hass.services.async_call("switch", "turn_off", {"entity_id": sleep}, blocking=True)
     assert client.writes[-1] == (2013, 3)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_busy_unit_restarts_last_proxy_and_reload_keeps_timer(hass, mock_bluetooth_adapters):
+    """Connected, then the unit stops accepting connections (still advertising).
+    After 10 minutes the last proxy is restarted, and a reload keeps the down
+    time and the restart record."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    client = FakeClient()
+    client._connected_scanner = SimpleNamespace(source="8C:FD:49:15:A0:4A", name="nano-c6")
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=NAME, data={CONF_ADDRESS: ADDRESS}, unique_id=ADDRESS,
+        version=1, minor_version=3,
+        options={"proxy_restart_buttons": {"8C:FD:49:15:A0:4A": "button.nano_c6_restart"}},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=object(),
+    ), patch.object(dev_mod, "establish_connection", AsyncMock(return_value=client)):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.down_since is None
+    presses = async_mock_service(hass, "button", "press")
+    await coordinator.device.disconnect()
+
+    def busy(_hass, _address, connectable=True):
+        return None if connectable else object()  # heard, but not connectable
+
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        side_effect=busy,
+    ):
+        await coordinator.async_refresh()
+        assert "busy" in str(coordinator.last_exception)
+        went_down = coordinator.down_since
+        assert went_down is not None
+        coordinator.down_since = went_down = dt_util.utcnow() - timedelta(minutes=11)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in presses] == ["button.nano_c6_restart"]
+
+    with patch(
+        "custom_components.bluetti_local.coordinator.bluetooth.async_ble_device_from_address",
+        side_effect=busy,
+    ):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.down_since == went_down
+    assert coordinator.last_restart["button"] == "button.nano_c6_restart"
+    assert coordinator.device.last_proxy["source"] == "8C:FD:49:15:A0:4A"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unit_not_heard_at_all():
+    device = dev_mod.EliteDevice(NAME, lambda: None, heard=lambda: False)
+    with pytest.raises(protocol.ProtocolError, match="can hear it"):
+        await device.poll()

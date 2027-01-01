@@ -35,6 +35,10 @@ _LOGGER = logging.getLogger(__name__)
 type BluettiConfigEntry = ConfigEntry[BluettiCoordinator]
 
 
+def _kept_key(entry: ConfigEntry) -> str:
+    return f"recovery_{entry.entry_id}"
+
+
 class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(
@@ -50,6 +54,10 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
             lambda: bluetooth.async_ble_device_from_address(
                 hass, self.address, connectable=True
             ),
+            heard=lambda: bluetooth.async_ble_device_from_address(
+                hass, self.address, connectable=False
+            )
+            is not None,
         )
 
         self._scan_task = None
@@ -61,6 +69,14 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         self.down_since = dt_util.utcnow()
         self.poll_started = None
         self.last_restart: dict | None = None
+        # A reload keeps when the link went down, the last restart and the last
+        # proxy, so the restart timer and its record carry on. A restart of Home
+        # Assistant starts afresh.
+        kept = hass.data.get(DOMAIN, {}).pop(_kept_key(entry), None)
+        if kept:
+            self.down_since = kept["down_since"] or self.down_since
+            self.last_restart = kept["last_restart"]
+            self.device.last_proxy = kept["last_proxy"]
 
     def start_scans(self) -> None:
         """The full readout only runs when diagnostics are downloaded, so it
@@ -224,6 +240,12 @@ class BluettiCoordinator(DataUpdateCoordinator[dict[str, float | int]]):
         return data
 
     async def async_shutdown(self) -> None:
+        if self.config_entry is not None:
+            self.hass.data.setdefault(DOMAIN, {})[_kept_key(self.config_entry)] = {
+                "down_since": None if self.device.connected else self.down_since,
+                "last_restart": self.last_restart,
+                "last_proxy": self.device.last_proxy,
+            }
         if self._unsub_scan:
             self._unsub_scan()
         for task in (self._scan_task, self._sweep_task):
