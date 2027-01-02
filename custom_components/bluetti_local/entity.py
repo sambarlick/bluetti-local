@@ -47,3 +47,7 @@ class BluettiEntity(CoordinatorEntity[BluettiCoordinator]):
                 self.coordinator.async_set_updated_data(
                     {**(self.coordinator.data or {}), key: res[0]}
                 )
+            if device.last_write is not None and not device.last_write["ok"]:
+                # The setting may still land later: read the unit again now
+                # rather than showing the failed read-back until the next poll.
+                self.hass.async_create_task(self.coordinator.async_request_refresh())

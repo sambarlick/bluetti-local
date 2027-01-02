@@ -324,6 +324,55 @@ async def test_write_that_didnt_land_is_reported():
         await device.write(2020, 2)
 
 
+async def test_ac_output_gets_longer_to_start():
+    """The AC output register reads 1 only once the inverter is up, after 10 s."""
+
+    class SlowInverter(FakeClient):
+        reads_left = None
+
+        async def write_gatt_char(self, uuid, data, response=None):
+            data = bytes(data)
+            if data[1] == 0x06:
+                addr, value = struct.unpack("!HH", data[2:6])
+                self.writes.append((addr, value))
+                self.reads_left = 15  # echo now, apply after 15 reads
+                await self.cb(None, bytearray(data))
+                return
+            if self.reads_left is not None:
+                self.reads_left -= 1
+                if self.reads_left == 0:
+                    self.regs[2010][1] = 1
+            await super().write_gatt_char(uuid, data, response)
+
+    client = SlowInverter()
+    client.regs[2010][1] = 0
+    device = dev_mod.EliteDevice(NAME, lambda: object(), connect=AsyncMock(return_value=client))
+    await device.write(2011, 1)
+    assert device.last_write["ok"] is True and device.last_write["read_back"] == [1]
+
+    # Other settings keep the shorter check
+    never = SlowNever()
+    with pytest.raises(protocol.ProtocolError, match="still reads"):
+        await dev_mod.EliteDevice(
+            NAME, lambda: object(), connect=AsyncMock(return_value=never)
+        ).write(2020, 2)
+    assert never.reads == dev_mod.WRITE_CHECKS
+
+
+class SlowNever(FakeClient):
+    """Echoes writes but never applies them."""
+
+    reads = 0
+
+    async def write_gatt_char(self, uuid, data, response=None):
+        data = bytes(data)
+        if data[1] == 0x06:
+            await self.cb(None, bytearray(data))
+            return
+        self.reads += 1
+        await super().write_gatt_char(uuid, data, response)
+
+
 async def test_poll_reconnects_once_when_link_drops():
     class DropsOnce(FakeClient):
         dropped = False

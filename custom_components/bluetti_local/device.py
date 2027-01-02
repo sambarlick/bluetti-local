@@ -17,6 +17,9 @@ from .registers import POLL_BLOCKS, SCAN_BLOCK, SCAN_RANGES, decode
 _LOGGER = logging.getLogger(__name__)
 
 WRITE_CHECKS = 10
+# Settings the unit takes longer to apply. The AC output register reads 1 only
+# once the inverter has started, which can take longer than 10 seconds.
+SLOW_WRITE_CHECKS: dict[int, int] = {2011: 30}
 LINK_TIMEOUT = 60.0
 SWEEP_END = 13000
 WRITE_CHECK_DELAY = 1.0
@@ -157,7 +160,8 @@ class EliteDevice:
                 reconnected = True
             # The unit can take a moment to apply a setting: check a few times.
             res: list[int] | str = "no reply"
-            for _ in range(WRITE_CHECKS):
+            checks = SLOW_WRITE_CHECKS.get(address, WRITE_CHECKS)
+            for _ in range(checks):
                 await asyncio.sleep(WRITE_CHECK_DELAY)
                 res = await link.read(address, 1)
                 if isinstance(res, list) and res[0] == value:
@@ -172,7 +176,7 @@ class EliteDevice:
             if not self.last_write["ok"]:
                 raise ProtocolError(
                     f"the unit still reads {res} at register {address} "
-                    f"{WRITE_CHECKS} seconds after writing {value}"
+                    f"{round(checks * WRITE_CHECK_DELAY)} seconds after writing {value}"
                 )
 
     async def full_scan(self) -> None:
